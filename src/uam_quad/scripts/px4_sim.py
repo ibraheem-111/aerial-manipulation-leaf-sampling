@@ -192,6 +192,10 @@ def main():
     mujoco.mj_forward(model, data)
 
     params = px4_params(nominal if a.realistic else cfg, a.thr_mdl_fac)    # PX4 is told the nominal airframe
+    # EKF2 sources are set on every run: PX4 keeps parameters across runs (rootfs/parameters.bson), so a --mocap run
+    # would otherwise leave GPS fusion off for the next run and EKF2 never gets ready. Default: PX4's GPS + baro + mag.
+    params.update(EKF2_EV_CTRL=0, EKF2_HGT_REF=1, EKF2_GPS_CTRL=7, EKF2_MAG_TYPE=0, EKF2_EV_NOISE_MD=0,
+                  EKF2_EVP_NOISE=0.1, EKF2_EVA_NOISE=0.1, EKF2_EV_DELAY=0.0)
     if a.mocap:                    # EKF2: external vision for position + yaw, vision height, no GPS / magnetometer
         params.update(EKF2_EV_CTRL=11, EKF2_HGT_REF=3, EKF2_GPS_CTRL=0, EKF2_MAG_TYPE=5, EKF2_EV_NOISE_MD=1,
                       EKF2_EVP_NOISE=0.005, EKF2_EVA_NOISE=0.02, EKF2_EV_DELAY=0.0)
