@@ -24,6 +24,9 @@ Tasks (--task, time from arming):
   push    touch and push on the board of scripts/push_task.py (needs px4_sim.py --scene push): climb (0-6 s),
           then push_task's timeline shifted by +4 s (approach, 2 N, 4 N, release), land at 28 s. Admittance on
           the end-effector force sensor (/sim/ee_force), contact hysteresis, force feedforward into the MPC.
+          With --contact-model the MPC instead predicts the normal force from the fingertip's penetration into the
+          board (MPCParams.contact_model) and regulates it to the setpoint over the horizon; the board plane's offset
+          along its normal is estimated online from the force sensor (no admittance loop).
 """
 import argparse
 import json
@@ -70,10 +73,11 @@ class MpcPx4Node(Node):
             fy = json.load(open(os.path.join(RUNS, "px4", "rate_id_fit.json")))["axes"]["yaw"]["full"]
             yaw = (fy["tau_s"], fy["K"], fy["theta_s"])
         self.yaw = yaw
-        tag = ("_cc" if a.cancel_contact_moment else "") + ("_yaw" if yaw else "") + ("_rl" if a.rotor_limits else "")
-        prm = MPCParams(arm_wn=25.0, w_base=200.0, input_mode="rates", tau_rate=a.tau_rate,
+        tag = ("_cc" if a.cancel_contact_moment else "") + ("_yaw" if yaw else "") + ("_rl" if a.rotor_limits else "") \
+            + ("_cm" if a.contact_model else "")
+        prm = MPCParams(k_contact=a.k_contact, arm_wn=25.0, w_base=200.0, input_mode="rates", tau_rate=a.tau_rate,
                         rate_int_cancels_contact=a.cancel_contact_moment, yaw_rate_model=yaw,
-                        rotor_limits=a.rotor_limits,
+                        rotor_limits=a.rotor_limits, contact_model=a.contact_model, w_force=a.w_force,
                         codegen_dir=os.path.join(BUILD, "uam_wbmpc_px4" + tag))
         self.prm = prm
         self.mpc = WholeBodyMPC(model, self.cfg, prm, th_nominal=TH_NOM)
@@ -107,6 +111,8 @@ class MpcPx4Node(Node):
             import push_task as pt
             self.pt = pt
             self.F_filt, self.delta, self.kappa, self.below_since = 0.0, 0.0, False, None
+            self.b_hat = 0.0                                   # contact model: board offset along n_hat [m]
+            self.D_hat, self.F_raw = 0.0, 0.0                  # contact model: unmodelled push-back on the base [N]
 
         self.odom = None
         self.truth_pose = self.truth_twist = None
@@ -160,6 +166,7 @@ class MpcPx4Node(Node):
             return
         f = np.array([m.wrench.force.x, m.wrench.force.y, m.wrench.force.z])
         F_s = float(-self.pt.N_HAT @ f)
+        self.F_raw = F_s
         self.F_filt += (F_s - self.F_filt) * (1 / 250) / 0.03
 
     def on_force_true(self, m):
@@ -250,6 +257,19 @@ class MpcPx4Node(Node):
         hover = np.array([self.p0[0], self.p0[1], park[2]])
         return touch, pre, park, hover
 
+    def pen_for_force(self, F):
+        """Contact model inverted: penetration [m] at which the MPC's model gives normal force F."""
+        k, s = self.prm.k_contact, self.prm.contact_smooth
+        return s * np.log(np.expm1(max(F, 1e-3) / (k * s)))
+
+    def push_offset(self, tp):
+        """Fingertip reference along n_hat, from `pre`, during the push: admittance offset, or with the contact
+        model the estimated board position plus the penetration that gives F_des."""
+        if not self.a.contact_model:
+            return 0.01 + self.delta
+        F_des = self.pt.force_setpoint(tp)
+        return 0.01 + self.b_hat + (self.pen_for_force(F_des) if F_des > 0 else 0.0)
+
     def reference_push(self, t):
         touch, pre, park, hover = self.push_geometry()
         n = self.pt.N_HAT
@@ -263,15 +283,15 @@ class MpcPx4Node(Node):
         if tp < 9.0:
             return min_jerk(park + self.ee_off, pre, 2.0, tp - 7.0), park
         if tp < 20.0:
-            return pre + n * (0.01 + self.delta), park
-        return min_jerk(pre + n * (0.01 + self.delta), pre - n * 0.04, 1.5, tp - 20.0), park
+            return pre + n * self.push_offset(tp), park
+        return min_jerk(pre + n * self.push_offset(19.99), pre - n * 0.04, 1.5, tp - 20.0), park
 
     def push_force_loop(self, t):
         """Admittance (eq. 14), contact hysteresis (15) and force feedforward (16), at 50 Hz."""
         pt = self.pt
         tp = t - 4.0
         F_des = pt.force_setpoint(tp)
-        if 9.0 <= tp < 20.0:
+        if 9.0 <= tp < 20.0 and not self.a.contact_model:
             self.delta = float(np.clip(self.delta + 0.006 * (F_des - self.F_filt) * 0.02, -0.01, 0.05))
         if not self.kappa and self.F_filt > pt.CONTACT_ON:
             self.kappa, self.below_since = True, None
@@ -281,8 +301,47 @@ class MpcPx4Node(Node):
                 self.kappa = False
         elif self.kappa:
             self.below_since = None
+        if self.a.contact_model:
+            self.contact_plane_estimate(t)
+            return F_des
         self.mpc.set_contact_force(-pt.N_HAT * F_des if self.kappa else np.zeros(3))
         return F_des
+
+    def contact_plane_estimate(self, t):
+        """Contact model: board plane and the force setpoint over the horizon. The board's offset b_hat along n_hat
+        (EKF drift, board placement) is estimated so the model's force at the current state equals the measured
+        force: in contact b_hat -> n.(p_ee - touch) - pen(F) with time constant --plane-tau, F the unfiltered sensor
+        sample (a filtered one lags the motion and makes the model think pushing does not raise the force); while the
+        setpoint asks for force but there is no contact, b_hat creeps forward 1 cm/s (search, like the admittance
+        loop's start). Offset-free action: the steady force error is integrated into a disturbance force D_hat on the
+        base along -n_hat (MPC parameter f_dist), D_hat_dot = --force-ki (F_des - F_filt), so the model leans harder
+        when the real vehicle pushes less than predicted (thrust/mass mismatch, PX4's rate loop)."""
+        pt, n = self.pt, self.pt.N_HAT
+        tp = t - 4.0
+        touch = self.push_geometry()[0]
+        if self.kappa and self.F_filt > pt.CONTACT_ON:
+            ee = np.asarray(self.wb.f_ee(self.x_now)).ravel()
+            b_meas = float(n @ (ee - touch)) - self.pen_for_force(self.F_raw)
+            self.b_hat += (b_meas - self.b_hat) * min(0.02 / self.a.plane_tau, 1.0)
+        elif 9.0 <= tp < 20.0 and not self.kappa:
+            self.b_hat += 0.01 * 0.02
+        self.b_hat = float(np.clip(self.b_hat, -0.02, 0.05))
+        if self.kappa and 9.0 <= tp < 20.0:
+            self.D_hat = float(np.clip(self.D_hat + self.a.force_ki * (pt.force_setpoint(tp) - self.F_filt) * 0.02, -3, 3))
+        elif tp >= 20.0:
+            self.D_hat = 0.0
+        self.mpc.set_disturbance(-n * self.D_hat)
+        F_h = [pt.force_setpoint(tp + j * self.prm.dt) for j in range(self.prm.N + 1)]
+        self.mpc.set_contact(n, touch + n * self.b_hat, F_h)
+
+    def lean_reference(self):
+        """Contact model: attitude reference per shooting node that tilts the thrust into the board by
+        sin(tilt) = F_des / (m g), about z x n_hat, so the attitude cost does not hold the force below F_des."""
+        n = self.pt.N_HAT
+        axis = np.cross([0.0, 0.0, 1.0], n)
+        axis /= np.linalg.norm(axis)
+        tilt = np.arcsin(np.clip(self.mpc.F_des / (self.wb.mass * 9.81), 0.0, 0.5))
+        return np.sin(tilt / 2)[:, None] * axis
 
     def reference(self, t):
         if self.a.task == "push":
@@ -326,17 +385,23 @@ class MpcPx4Node(Node):
         if self.yaw:                       # propagate the Pade state over the last 20 ms (exact for a held command)
             self.z_pade = self.last_wz_cmd + (self.z_pade - self.last_wz_cmd) * np.exp(-2.0 * 0.02 / self.yaw[2])
         x = self.state()
+        self.x_now = x
         F_des = self.push_force_loop(t) if self.a.task == "push" else 0.0
         refs = [self.reference(t + j * self.prm.dt) for j in range(self.prm.N + 1)]
+        att = self.lean_reference() if self.a.contact_model and self.a.task == "push" else None
         self.mpc.set_trajectory(np.array([r[0] for r in refs]), np.array([r[1] for r in refs]),
-                                np.zeros((self.prm.N + 1, 3)), self.u_hover, th_ref=TH_NOM)
-        u, status = self.mpc(x)
+                                np.zeros((self.prm.N + 1, 3)), self.u_hover, th_ref=TH_NOM, att_ref=att)
+        u, status = self.mpc(x)     # shifts the plan by one node: node 4 is now t + 0.2 s
         w_cmd = u[1:4] + (self.excitation(t) if self.a.task == "excite" else 0.0)
         self.send(u[0], w_cmd, u[4:7])
         ee_ref, base_ref = refs[0]
         self.log.append(dict(t=t, status=int(status), x=x.tolist(), u=u.tolist(), ee_ref=ee_ref.tolist(),
                              F_des=F_des, F_filt=getattr(self, "F_filt", 0.0), kappa=bool(getattr(self, "kappa", False)),
                              delta=getattr(self, "delta", 0.0),
+                             b_hat=getattr(self, "b_hat", 0.0), D_hat=getattr(self, "D_hat", 0.0),
+                             F_pred=float(self.wb.f_contact(x, self.mpc.params(0))) if self.a.contact_model else None,
+                             F_pred_200ms=float(self.wb.f_contact(self.mpc.solver.get(4, "x"), self.mpc.params(4)))
+                             if self.a.contact_model else None,
                              base_ref=base_ref.tolist(),
                              ee_truth=None if self.ee_truth is None else self.ee_truth.tolist()))
 
@@ -381,6 +446,11 @@ class MpcPx4Node(Node):
                        force_rms_err_4N=round(float(np.sqrt(np.mean((F[w4] - 4.0) ** 2))), 2),
                        contact_lost_pct=round(float(np.mean(F[push] < 0.05) * 100), 1),
                        max_tilt_deg=round(float(Tl[Tl[:, 0] > 1.0, 1].max()), 1))
+            if self.a.contact_model:        # how well the MPC predicts the true force 0.2 s ahead (t_p 11-20 s)
+                tl = np.array([r["t"] for r in L]) - 4.0
+                Fp = np.array([r["F_pred_200ms"] for r in L])
+                sel = (tl >= 11) & (tl < 19.8)
+                res["force_pred_200ms_rms_err"] = round(float(np.sqrt(np.mean((Fp[sel] - np.interp(tl[sel] + 0.2, tp, F)) ** 2))), 2)
             json.dump(dict(result=res, log=L, force=self.force_log, tilt=self.tilt_log),
                       open(os.path.join(out, f"push_px4_{self.a.tag}.json"), "w"))
         json.dump(dict(result=res, log=L), open(os.path.join(out, f"mpc_px4_{self.a.task}.json"), "w"))
@@ -403,6 +473,16 @@ def main():
                     help="constrain the rotor thrusts implied by the MPC plan to [0, f_max] (soft)")
     ap.add_argument("--cancel-contact-moment", action="store_true",
                     help="MPC model assumes PX4's rate integrator cancels the contact force's moment (4 N hypothesis)")
+    ap.add_argument("--contact-model", action="store_true",
+                    help="push: MPC predicts the fingertip normal force from a board contact model and regulates it "
+                         "(replaces the force feedforward + admittance loop)")
+    ap.add_argument("--w-force", type=float, default=MPCParams.w_force, help="--contact-model: weight on (F - F_des)^2")
+    ap.add_argument("--k-contact", type=float, default=MPCParams.k_contact, help="--contact-model: model stiffness [N/m]")
+    ap.add_argument("--force-ki", type=float, default=1.0,
+                    help="--contact-model: integral gain of the push-back disturbance estimate [1/s]")
+    ap.add_argument("--plane-tau", type=float, default=0.02,
+                    help="--contact-model: time constant of the board-offset estimate [s]; 1 mm of EKF position error "
+                         "is 4 N on this board, so it must be fast enough to absorb the estimate's wander")
     ap.add_argument("--truth-state", action="store_true",
                     help="diagnostic: feed the MPC MuJoCo's true pose/velocity instead of PX4's EKF2 estimate")
     a = ap.parse_args()

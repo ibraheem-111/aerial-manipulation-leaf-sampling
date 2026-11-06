@@ -12,7 +12,8 @@ arm's reaction on the base (h_dot, c_ddot, J_dot terms) is part of the predictio
 baseline geometric controller can't anticipate.
 
 Cost (NONLINEAR_LS): end-effector position (main objective), weak base-position anchor,
-upright attitude, small velocities and rates, arm posture, inputs near hover.
+upright attitude, small velocities and rates, arm posture, inputs near hover; with
+MPCParams.contact_model also the predicted end-effector normal force against its setpoint.
 """
 from __future__ import annotations
 
@@ -86,6 +87,17 @@ class MPCParams:
                                              # moment of the contact force (r_ee x f_ext), not only gravity's
     w_thcmd_rel: float = 0.5      # rates mode: cost on q_cmd - q (commanded arm acceleration) instead of q_cmd - q_ref;
                                   # damps a 12.5 Hz arm-command limit cycle seen with the weak absolute cost
+    # Contact model: predict the end-effector normal force from the penetration d = n . (p_ee - p_c) into a known
+    # plane (point p_c, normal n into the surface, both parameters) as F = k_c s softplus(d / s) + c_c sigmoid(d / s)
+    # n . v_ee, applied at the end effector as -F n (on top of f_ext), with F - F_des in the cost.
+    contact_model: bool = False
+    k_contact: float = 4000.0     # [N/m] tangent stiffness of the push board at 2-4 N (MuJoCo static push, see docs)
+    contact_smooth: float = 2e-4  # [m] softplus length scale s: F(d = 0) = k_c s ln 2 = 0.55 N, F(-1 mm) = 0.03 N
+    c_contact: float = 0.0        # [N s/m] contact damping on the end effector's normal velocity
+    w_force: float = 0.1          # weight on (F - F_des)^2 [1/N^2]; 1.0 made the QPs fail at touch-down (k_c^2 w_force
+                                  # dwarfs every other weight). Pair it with an attitude reference that leans into the
+                                  # push (sin(tilt) = F_des / m g), else the attitude cost holds the force below F_des
+    sim_steps: int = 2            # RK4 steps per shooting interval (a contact damper c_contact > ~50 needs more)
     codegen_dir: str = field(default_factory=lambda: os.path.join(BUILD, "uam_wbmpc"))
 
 
@@ -110,6 +122,12 @@ class WholeBodyModel:
         f_ext = ca.SX.sym("f_ext", 3)          # external force on the end effector, world frame [N] (contact)
         f_dist = ca.SX.sym("f_dist", 3)        # estimated disturbance force on the base, world frame [N] (observer)
         thdd_in = ca.SX.sym("thdd", 3)
+        params = [f_ext, f_dist]
+        if prm.contact_model:
+            n_c = ca.SX.sym("n_c", 3)          # contact plane normal, pointing into the surface (world)
+            p_c = ca.SX.sym("p_c", 3)          # a point on the plane where the end effector just touches (world)
+            F_des = ca.SX.sym("F_des")         # normal force setpoint [N]
+            params += [n_c, p_c, F_des]
         p, q, v, w = x[0:3], x[3:7], x[7:10], x[10:13]
         th, thd = x[13:16], x[16:19]
         f, thcmd = u[: self.nu_flight], u[self.nu_flight:]
@@ -156,7 +174,20 @@ class WholeBodyModel:
         # --- base Newton-Euler about O (body frame) -----------------------------------------
         R = _quat_to_R(q)
         gB = -P.g * (R.T @ ca.DM([0, 0, 1]))
-        f_ext_B = R.T @ f_ext
+        qdot = 0.5 * ca.vertcat(-ca.dot(q[1:4], w),
+                                q[0] * w + ca.cross(q[1:4], w))
+        ee_world = p + R @ ee_B
+        F_c = ca.DM(0.0)
+        if prm.contact_model:
+            # F = k_c s softplus(d / s) (+ damping), written overflow-free: softplus(z) = max(z, 0) + log(1 + e^-|z|)
+            s_c = prm.contact_smooth
+            z = ca.dot(n_c, ee_world - p_c) / s_c
+            F_c = prm.k_contact * s_c * (ca.fmax(z, 0) + ca.log1p(ca.exp(-ca.fabs(z))))
+            if prm.c_contact > 0:
+                v_ee = v + ca.jacobian(ee_world, q) @ qdot + ca.jacobian(ee_world, th) @ thd
+                F_c = F_c + prm.c_contact / (1 + ca.exp(-z)) * ca.dot(n_c, v_ee)
+        f_ee = f_ext - F_c * n_c if prm.contact_model else f_ext   # the board pushes back along -n
+        f_ext_B = R.T @ f_ee
         rhs_corr = m * (ca.cross(w, ca.cross(w, c)) + 2 * ca.cross(w, cdot) + cddot)
         if not rates:
             wrench = ca.DM(A) @ f
@@ -168,7 +199,8 @@ class WholeBodyModel:
             acc = ca.solve(Mmat, ca.vertcat(rhs_t, rhs_r))
             pdd = R @ acc[0:3]
             wd = acc[3:6]
-            self.base_acc = ca.Function("base_acc", [x, f, thdd_in, f_ext, f_dist], [pdd, wd])  # for validation
+            if not prm.contact_model:
+                self.base_acc = ca.Function("base_acc", [x, f, thdd_in, f_ext, f_dist], [pdd, wd])  # for validation
         else:
             # PX4's rate loop as a torque source inside the full coupled equations:
             #   M_rate = J diag(1/tau_rate) (w_cmd - w) + w x J w - m c x g_B   (tau_rate scalar or per axis)
@@ -205,19 +237,19 @@ class WholeBodyModel:
 
         wa = prm.arm_wn
         thdd = wa ** 2 * (thcmd - th) - 2 * wa * thd
-        qdot = 0.5 * ca.vertcat(-ca.dot(q[1:4], w),
-                                q[0] * w + ca.cross(q[1:4], w))
         xdot = ca.vertcat(v, qdot, ca.substitute(pdd, thdd_in, thdd), ca.substitute(wd, thdd_in, thdd), thd, thdd)
         if self.yaw_model:
             xdot = ca.vertcat(xdot, self.zdot)
         if prm.input_mode == "rates":
             self.rotor_thrusts = ca.substitute(self.rotor_thrusts, thdd_in, thdd)
 
-        self.x, self.u, self.xdot, self.p = x, u, xdot, ca.vertcat(f_ext, f_dist)
+        self.x, self.u, self.xdot, self.p = x, u, xdot, ca.vertcat(*params)
         self.thrust_max_total = float(n * cfg.thrust_max)
         self.f_dyn = ca.Function("f_dyn", [x, u, self.p], [xdot])
-        self.ee_world = p + R @ ee_B
+        self.ee_world = ee_world
         self.f_ee = ca.Function("ee_world", [x], [self.ee_world])
+        self.F_err = F_c - F_des if prm.contact_model else None
+        self.f_contact = ca.Function("F_contact", [x, self.p], [F_c])   # predicted normal force [N]
         self.mass = float(m)
 
 
@@ -238,7 +270,8 @@ class WholeBodyMPC:
         am = AcadosModel()
         am.name = f"uam_wbmpc_{n}r" + ("" if prm.coupling else "_nocpl") + ("_rates" if wb.rates else "") \
             + ("_cc" if (wb.rates and prm.rate_int_cancels_contact) else "") \
-            + ("_yaw" if wb.yaw_model else "") + ("_rl" if (wb.rates and prm.rotor_limits) else "")
+            + ("_yaw" if wb.yaw_model else "") + ("_rl" if (wb.rates and prm.rotor_limits) else "") \
+            + ("_cm" if prm.contact_model else "")
         self.nf = nf = wb.nu_flight
         am.x, am.u, am.p = wb.x, wb.u, wb.p
         xd = ca.SX.sym("xdot", wb.nx)
@@ -251,6 +284,9 @@ class WholeBodyMPC:
         u_cost = ca.vertcat(u[:nf], u[nf:] - x[13:16]) if wb.rates else u
         y = ca.vertcat(wb.ee_world, x[0:3], x[4:7], x[7:10], x[10:13], x[13:16], x[16:19], u_cost)
         y_e = ca.vertcat(wb.ee_world, x[0:3], x[4:7], x[7:10], x[10:13], x[13:16], x[16:19])
+        self.nF = 1 if prm.contact_model else 0     # contact force error F - F_des, last entry of y and y_e
+        if prm.contact_model:
+            y, y_e = ca.vertcat(y, wb.F_err), ca.vertcat(y_e, wb.F_err)
         am.cost_y_expr, am.cost_y_expr_e = y, y_e
         self.ny, self.ny_e = y.shape[0], y_e.shape[0]
 
@@ -262,9 +298,14 @@ class WholeBodyMPC:
         w_arm_cmd = prm.w_thcmd_rel if wb.rates else prm.w_thcmd
         W = np.diag(np.r_[[prm.w_ee] * 3, [prm.w_base] * 3, prm.w_att, [prm.w_v] * 3, [prm.w_w] * 3,
                           [prm.w_th] * 3, [prm.w_thd] * 3, w_flight, [w_arm_cmd] * 3])
+        ny_x = self.ny_e - self.nF                  # state part of y, shared with y_e
+        W_e = prm.terminal_scale * W[:ny_x, :ny_x]
+        if prm.contact_model:
+            W = np.diag(np.r_[np.diag(W), prm.w_force])
+            W_e = np.diag(np.r_[np.diag(W_e), prm.terminal_scale * prm.w_force])
         ocp.cost.cost_type = ocp.cost.cost_type_e = "NONLINEAR_LS"
         ocp.cost.W = W
-        ocp.cost.W_e = prm.terminal_scale * W[: self.ny_e, : self.ny_e]
+        ocp.cost.W_e = W_e
         ocp.cost.yref = np.zeros(self.ny)
         ocp.cost.yref_e = np.zeros(self.ny_e)
 
@@ -290,13 +331,15 @@ class WholeBodyMPC:
             ocp.constraints.idxsh = np.arange(n)
             ocp.cost.zl = ocp.cost.zu = np.full(n, prm.w_rotor_slack)
             ocp.cost.Zl = ocp.cost.Zu = np.full(n, prm.w_rotor_slack)
-        ocp.parameter_values = np.zeros(6)
+        ocp.parameter_values = np.zeros(wb.p.shape[0])
         self.f_ee_param, self.f_dist_param = np.zeros(3), np.zeros(3)
+        # contact model: plane normal and point, normal force setpoint per shooting node
+        self.n_c, self.p_c, self.F_des = np.array([1.0, 0.0, 0.0]), np.full(3, 1e3), np.zeros(prm.N + 1)
 
         so = ocp.solver_options
         so.integrator_type = "ERK"
         so.sim_method_num_stages = 4
-        so.sim_method_num_steps = 2
+        so.sim_method_num_steps = prm.sim_steps
         so.nlp_solver_type = "SQP_RTI"
         so.hessian_approx = "GAUSS_NEWTON"
         so.qp_solver = "PARTIAL_CONDENSING_HPIPM"
@@ -321,23 +364,26 @@ class WholeBodyMPC:
     def set_target(self, ee_target, base_anchor, u_hover, th_ref=None, yaw=0.0):
         th_ref = self.th_nom if th_ref is None else np.asarray(th_ref, dtype=float)
         qv = np.array([0.0, 0.0, np.sin(yaw / 2)])
-        yref = np.r_[ee_target, base_anchor, qv, np.zeros(3), np.zeros(3), th_ref, np.zeros(3), u_hover[: self.nf],
-                     np.zeros(3) if self.thcmd_rel else th_ref]
+        yx = np.r_[ee_target, base_anchor, qv, np.zeros(3), np.zeros(3), th_ref, np.zeros(3)]
+        yref = np.r_[yx, u_hover[: self.nf], np.zeros(3) if self.thcmd_rel else th_ref, np.zeros(self.nF)]
         for k in range(self.prm.N):
             self.solver.set(k, "yref", yref)
-        self.solver.set(self.prm.N, "yref", yref[: self.ny_e])
+        self.solver.set(self.prm.N, "yref", np.r_[yx, np.zeros(self.nF)])
         self.u_hover = np.asarray(u_hover, dtype=float)
 
-    def set_trajectory(self, ee_traj, base_traj, base_vel, u_hover, th_ref=None, yaw=0.0):
-        """Time-varying reference: ee_traj/base_traj/base_vel are (N+1, 3), one row per shooting node."""
+    def set_trajectory(self, ee_traj, base_traj, base_vel, u_hover, th_ref=None, yaw=0.0, att_ref=None):
+        """Time-varying reference: ee_traj/base_traj/base_vel are (N+1, 3), one row per shooting node. att_ref:
+        optional (N+1, 3) quaternion vector part per node (default: level at the given yaw)."""
         th_ref = self.th_nom if th_ref is None else np.asarray(th_ref, dtype=float)
         qv = np.array([0.0, 0.0, np.sin(yaw / 2)])
         for k in range(self.prm.N + 1):
-            y = np.r_[ee_traj[k], base_traj[k], qv, base_vel[k], np.zeros(3), th_ref, np.zeros(3)]
+            y = np.r_[ee_traj[k], base_traj[k], qv if att_ref is None else att_ref[k], base_vel[k], np.zeros(3), th_ref,
+                      np.zeros(3)]
             if k < self.prm.N:
-                self.solver.set(k, "yref", np.r_[y, u_hover[: self.nf], np.zeros(3) if self.thcmd_rel else th_ref])
+                self.solver.set(k, "yref", np.r_[y, u_hover[: self.nf], np.zeros(3) if self.thcmd_rel else th_ref,
+                                                 np.zeros(self.nF)])
             else:
-                self.solver.set(k, "yref", y)
+                self.solver.set(k, "yref", np.r_[y, np.zeros(self.nF)])
 
     def warm_start(self, x0, u0):
         for k in range(self.prm.N + 1):
@@ -346,9 +392,24 @@ class WholeBodyMPC:
             self.solver.set(k, "u", u0)
 
     def _push_params(self):
-        p = np.r_[self.f_ee_param, self.f_dist_param]
         for k in range(self.prm.N + 1):
-            self.solver.set(k, "p", p)
+            self.solver.set(k, "p", self.params(k))
+
+    def params(self, k=0):
+        """Model parameter vector at shooting node k (for evaluating wb.f_dyn / wb.f_contact outside the solver)."""
+        p = np.r_[self.f_ee_param, self.f_dist_param]
+        return np.r_[p, self.n_c, self.p_c, self.F_des[k]] if self.prm.contact_model else p
+
+    def set_contact(self, n_c, p_c, F_des):
+        """Contact model: plane normal n_c (into the surface), a point p_c where the end effector just touches, and
+        the normal force setpoint, a scalar or one value per shooting node (N + 1)."""
+        self.n_c, self.p_c = np.asarray(n_c, dtype=float), np.asarray(p_c, dtype=float)
+        self.F_des = np.broadcast_to(np.asarray(F_des, dtype=float), (self.prm.N + 1,)).copy()
+        self._push_params()
+
+    def predicted_force(self):
+        """Contact model: normal force along the current plan, one value per shooting node."""
+        return np.array([float(self.wb.f_contact(self.solver.get(k, "x"), self.params(k))) for k in range(self.prm.N + 1)])
 
     def set_contact_force(self, f_world):
         """External EE force the MPC should anticipate over the horizon (e.g. measured or commanded contact)."""

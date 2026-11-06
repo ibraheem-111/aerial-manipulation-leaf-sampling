@@ -151,3 +151,33 @@ def test_wbmpc_model_external_ee_force():
         pdd, wd = wb.base_acc(x, data.act[:4], data.qacc[qv], F, np.zeros(3))
         assert np.allclose(np.asarray(pdd).ravel(), data.qacc[0:3], atol=1e-6)
         assert np.allclose(np.asarray(wd).ravel(), data.qacc[3:6], atol=1e-5)
+
+
+@pytest.mark.parametrize("input_mode", ["thrusts", "rates"])
+def test_wbmpc_contact_model_is_a_penetration_force(input_mode):
+    """The contact model's force is k_c s softplus(d / s) along -n at the end effector: the dynamics equal those of the
+    plain model given that force as f_ext, ~0 away from the plane, ~k_c d deep in it."""
+    from uam_quad import f450_stock, with_omx_arm
+    from uam_quad.wbmpc import MPCParams, WholeBodyModel
+    cfg = with_omx_arm(f450_stock())
+    model, _ = load_model(cfg)
+    prm = dict(input_mode=input_mode, tau_rate=(0.034, 0.066, 0.05))
+    wb = WholeBodyModel(model, cfg, MPCParams(**prm))
+    wbc = WholeBodyModel(model, cfg, MPCParams(contact_model=True, **prm))
+    k, s = MPCParams.k_contact, MPCParams.contact_smooth
+    rng = np.random.default_rng(5)
+    for d in (-0.01, 0.0, 0.002):
+        q = rng.normal(size=4)
+        x = np.r_[rng.normal(size=3), q / np.linalg.norm(q), rng.normal(size=6), ARM_POSE, rng.normal(size=3)]
+        u = np.r_[rng.uniform(0, 5, wb.nu_flight), ARM_POSE]
+        n = rng.normal(size=3)
+        n /= np.linalg.norm(n)
+        p_c = np.asarray(wb.f_ee(x)).ravel() - d * n          # plane placed so the penetration is d
+        F = float(wbc.f_contact(x, np.r_[np.zeros(6), n, p_c, 2.0]))
+        assert F == pytest.approx(k * s * np.logaddexp(0.0, d / s), rel=1e-9)
+        f_dist = rng.normal(size=3)
+        xd_c = wbc.f_dyn(x, u, np.r_[np.zeros(3), f_dist, n, p_c, 2.0])
+        xd = wb.f_dyn(x, u, np.r_[-F * n, f_dist])
+        assert np.allclose(np.asarray(xd_c).ravel(), np.asarray(xd).ravel(), atol=1e-9)
+    assert k * s * np.logaddexp(0.0, -0.01 / s) < 1e-15
+    assert k * s * np.logaddexp(0.0, 0.002 / s) == pytest.approx(k * 0.002, rel=1e-4)

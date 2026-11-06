@@ -180,3 +180,56 @@ Realistic results, 4 seeds:
 **Conclusion:** use the estimator in free flight, where it halves base drift, and leave it out while in contact.
 - **Likely cause (not tested):** the board adds friction and a torque through the arm that a force-only, hub-located estimate can't represent.
 - **Next:** a 6-D wrench estimate with a 3-axis fingertip force sensor.
+
+## Contact model: the MPC predicts the push force (PX4, 2026-11-06)
+**Question:** in the PX4 push (`scripts/mpc_px4_node.py --task push`) the MPC doesn't predict the fingertip force. It is told the setpoint as a constant end-effector force f_ext = −n̂ F_des, and an admittance loop outside the MPC moves the fingertip reference until the measured force matches. Through PX4, 4 N undershoots (3.62 N ideal, 3.42 N mean of 4 realistic seeds). `--contact-model` makes the force part of the prediction instead (`MPCParams.contact_model`, rates mode and thrusts mode).
+
+**Model.** The state X (19 + optional yaw-delay state) and the input U = [T, ω_cmd, θ_cmd] stay the same. The parameter vector becomes p = [f_ext, f_dist, n̂, p_c, F_des] (13 entries): plane normal n̂ (into the board), a point p_c where the fingertip centre just touches, and the setpoint, which varies over the horizon. With penetration d(X) = n̂ · (p_ee(X) − p_c):
+
+  F(X) = k_c s softplus(d / s) + c_c σ(d / s) n̂ · v_ee(X),   applied at the end effector as f_ext − F n̂
+
+F is smooth, so SQP-RTI's Gauss–Newton linearisation is defined everywhere. s = 0.2 mm gives F(0) = 0.55 N and F(−1 mm) = 0.03 N. The damper is optional (c_c = 0 by default; see below).
+
+**Output.** The cost output Y gains one entry, F(X) − F_des, at every node including the terminal one, with weight w_force = 0.1 N⁻² and reference 0.
+
+**Stiffness k_c.** MuJoCo's contact is a soft constraint (solref 0.045 s / dampratio 1, solimp 0.9–0.95 over 2 mm), so its force-penetration curve also depends on the effective mass at the contact. A static push measured it directly: the hover-trimmed vehicle slid along x only, with a constant force on the base, held 4 s, last 0.5 s averaged.
+
+| Applied | Contact force | Penetration | Secant stiffness |
+|---|---|---|---|
+| 0.5 N | 0.49 N | 0.30 mm | 1620 N/m |
+| 1 N | 0.99 N | 0.54 mm | 1820 N/m |
+| 2 N | 1.97 N | 0.84 mm | 2340 N/m |
+| 4 N | 3.95 N | 1.26 mm | 3130 N/m |
+| 6 N | 5.91 N | 1.83 mm | 3240 N/m |
+
+The curve stiffens with depth (solimp). The tangent stiffness at 2–4 N is 4700 N/m. A fit of F to penetration over the existing ideal PX4 push flight gives 4530 N/m. So **k_c = 4000 N/m**. The damping ratio implied by solref, b/k ≈ 2 d_max τ / d ≈ 0.09 s, gives c_c ≈ 360 N s/m. That is too stiff for RK4 at 20 ms on the ~0.4 kg effective mass the board sees, so the closed-loop model diverged. c_c stays 0, and `MPCParams.sim_steps` exists if a damper is wanted.
+
+**What else it took (each found by a failed run):**
+1. **Lean reference.** Pushing F needs a tilt sin φ = F / m g. The upright-attitude cost (40) resisted that tilt, and with a force weight small enough for well-conditioned QPs the steady force came out near zero. The node therefore sets the attitude reference over the horizon to that lean (`set_trajectory(att_ref=…)`). A force weight of 1.0 made the QPs fail at touch-down: k_c² w_force = 1.6·10⁷ m⁻² dwarfs every other weight.
+2. **Board-offset estimate.** On this board, 1 mm of PX4 EKF position error is 4 N. In contact, the EKF's end-effector estimate wanders by millimetres (std 1–6 mm against the truth, drifting at up to ~10 mm/s). So p_c = touch + n̂ b̂, and every tick b̂ is set so the model's force at the current estimated state equals the raw force-sensor sample: b̂ = n̂ · (p_ee − touch) − d(F_meas). A 0.25 s estimate produced predicted forces of 0–8 N against a true 1.7 N. A 40 ms estimate left a 0.6 N lag bias. The filtered (30 ms) force lags the motion and made the model think pushing doesn't raise the force. Before contact, while F_des > 0, b̂ creeps forward at 1 cm/s (search).
+3. **Offset-free (integral) action.** Model errors (PX4's rate loop, thrust and mass mismatch) leave a steady force error. It is integrated into the existing base-disturbance parameter, f_dist = −n̂ D̂ with dD̂/dt = k_i (F_des − F_filt) and k_i = 1 s⁻¹. Without it the ideal run held 1.3–1.5 N at 2 N and lost contact 13% of the time.
+
+**Results:** PX4 SITL, `scripts/px4_experiment.py --task push [--realistic --seed s] -- --contact-model`. The existing runs are `runs/uam_quad/px4/push_px4_{ideal_s0,realistic_s0..3}.json`. Force windows are t_p 11–15 s (2 N) and 17–20 s (4 N). "Predicted 0.2 s" is the MPC's force 5 nodes ahead against the force measured 0.2 s later.
+
+| Controller | Run | 2 N mean | 2 N RMS err | 4 N mean | 4 N RMS err | Contact lost | Max tilt | Solver OK | Solve median | Predicted 0.2 s RMS err |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Admittance + f_ext | ideal s0 | 1.69 N | 0.32 N | 3.62 N | 0.42 N | 0.0% | 14.2° | 100% | 3.06 ms | – |
+| Contact model | ideal s0 | **2.04 N** | **0.14 N** | **3.88 N** | **0.37 N** | 0.0% | 14.6° | 100% | 2.79 ms | 2.02 N |
+| Admittance + f_ext | realistic s0 / s1 / s2 / s3 | 1.97 / 1.51 / 1.78 / 2.68 N | 0.29 / 0.57 / 0.61 / 0.83 N | 3.97 / 3.21 / 3.31 / 3.21 N | 0.24 / 0.83 / 0.79 / 1.62 N | 0 / 0 / 0 / 1.7% | 14.0 / 13.4 / 13.0 / 19.5° | 100% | 2.79–2.92 ms | – |
+| Contact model | realistic s0 / s1 / s2 / s3 | 2.02 / 1.89 / 2.12 / 1.91 N | 0.47 / 0.59 / 0.49 / 0.23 N | 3.79 / 4.24 / 3.81 / 4.45 N | 0.42 / 1.73 / 0.93 / 1.02 N | 0 / 0.2 / 0 / 0% | 12.0 / 16.5 / 15.1 / 19.9° | 100% | 2.77–2.85 ms | 0.93 / 3.75 / 1.20 / 1.84 N |
+| Admittance + f_ext | **realistic mean** | 1.98 N | 0.57 N | 3.42 N | **0.87 N** | 0.4% | **15.0°** | 100% | 2.87 ms | – |
+| Contact model | **realistic mean** | **1.99 N** | **0.45 N** | **4.07 N** | 1.02 N | **0.1%** | 15.9° | 100% | 2.81 ms | 1.93 N |
+
+The default path (no flag) was re-flown after the change: ideal s0 gives 1.68 / 3.63 N, the same as before.
+
+**Reading the table:**
+- **Mean force.** The 4 N undershoot is gone (3.42 → 4.07 N realistic, 3.62 → 3.88 N ideal).
+- **2 N error and contact.** The 2 N RMS error drops (0.57 → 0.45 N) and contact is held in all runs.
+- **4 N error.** The 4 N RMS error is slightly worse (0.87 → 1.02 N). In seeds 1 and 3 the integral D̂ winds up to ~2.6 N over 2 s, the force overshoots to 4.5–5.5 N, and then D̂ unwinds. Seed 1 also has one 20 N bounce at t_p = 19 s. Motor saturation is the same as the baseline's for these seeds (38% for s1 in both), so it comes from the seed, not this change.
+- **Solve time.** Unchanged, about 2.8 ms.
+- **Prediction quality.** The force predicted 0.2 s ahead is poor: 1–4 N RMS against a 2–4 N signal. The model's mechanics are right (static stiffness, sign, lean), but a 4000 N/m board turns millimetre-level EKF error into newtons. The force feedback (b̂, D̂) does the steady-state work, and the model supplies the direction and the lean.
+
+**Next:**
+- Tune k_i or add a proportional term to cut the 4 N overshoot.
+- Use a softer model stiffness (the MPC's force gain scales with k_c), which would make the prediction less sensitive to EKF noise.
+- With a real fingertip, put the contact stiffness and offset in a small EKF (state [b, ḃ]) instead of the one-tick b̂ update.
