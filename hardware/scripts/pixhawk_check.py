@@ -1,11 +1,11 @@
 """Read-only check of a PX4 flight controller over MAVLink: who it is, how it is set up, and live sensors.
 
-    python scripts/pixhawk_check.py                                  # USB, /dev/ttyACM0
-    python scripts/pixhawk_check.py --port /dev/ttyUSB0 --baud 57600 # TELEM1 via 3.3 V FTDI or SiK radio
-    python scripts/pixhawk_check.py --port udpin:0.0.0.0:14540       # PX4 SITL
-    python scripts/pixhawk_check.py --no-stream                      # identity + params only
-    python scripts/pixhawk_check.py --seconds 30                     # stream attitude / IMU for 30 s
-    python scripts/pixhawk_check.py --listen-only                    # send nothing; only what the board streams
+    python hardware/scripts/pixhawk_check.py                                  # USB, /dev/ttyACM0
+    python hardware/scripts/pixhawk_check.py --port /dev/ttyUSB0 --baud 57600 # TELEM1 via 3.3 V FTDI or SiK radio
+    python hardware/scripts/pixhawk_check.py --port udpin:0.0.0.0:14540       # PX4 SITL
+    python hardware/scripts/pixhawk_check.py --no-stream                      # identity + params only
+    python hardware/scripts/pixhawk_check.py --seconds 30                     # stream attitude / IMU for 30 s
+    python hardware/scripts/pixhawk_check.py --listen-only                    # send nothing; only what the board streams
 
 Prints: USB descriptor (serial ports only), heartbeat, firmware version, board / USB IDs, SYS_AUTOSTART,
 CA_ROTOR_COUNT, battery, serial-port and EKF2 aiding params, then live attitude, body rates (ω_x, ω_y, ω_z)
@@ -312,7 +312,7 @@ def main():
             print("\nWRITES TO THE BOARD FAIL: it sends MAVLink but does not accept data from this PC, so firmware"
                   " version and params can't be requested. Continuing listen-only. On a Cube Black (FMUv3) with"
                   " stock PX4 1.16/1.17 and an SD card in, this is the board running out of RAM: boot without the"
-                  " card or flash the build from setup/build_px4_fmu_v3_trimmed.sh. Otherwise unplug/replug USB"
+                  " card or flash the build from hardware/px4_firmware/build_px4_fmu_v3_trimmed.sh. Otherwise unplug/replug USB"
                   " and run again; if it persists, try TELEM1 or another cable/port.")
         if not a.no_stream:
             stream(link, a.seconds)

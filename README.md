@@ -694,6 +694,10 @@ src/uam_quad/             Python package
   assets/                 F450 and OpenMANIPULATOR-X meshes
   docs/                   equations of motion, control background, MPC notes and results
 docs/media/               result plots and videos
+hardware/                 the real F450 + Cube Black (see hardware/README.md)
+  docs/                   setup guide, wiring diagrams (draw.io)
+  scripts/                pixhawk_check.py (read-only board check), motor_test.py (props-off motor test)
+  px4_firmware/           trimmed PX4 v1.16.2 build for the Cube Black (FMUv3)
 practice/                 MuJoCo cheat sheet, Q&A, graded exercises
 -- created locally, not in git --
 .venv/  external/acados/  build/ (generated solver code)  runs/ (experiment outputs)
@@ -711,6 +715,9 @@ practice/                 MuJoCo cheat sheet, Q&A, graded exercises
 | Contact force from `mj_contactForce` | Fingertip load cell or force-sensitive resistor, or estimated from servo currents |
 
 Weigh the real airframe and thrust-test the motors, then override `f450_stock(base_mass=..., thrust_max=...)`.
+
+Hardware bring-up (setup guide, wiring, board check and motor test scripts, flight-controller firmware) lives in
+[`hardware/`](hardware/README.md).
 
 ## Limitations
 

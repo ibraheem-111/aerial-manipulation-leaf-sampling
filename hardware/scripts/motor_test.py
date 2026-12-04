@@ -1,8 +1,8 @@
 """Props-off motor test for PX4 over MAVLink: spin ONE motor at a time at low throttle for a short time.
 
-    python scripts/motor_test.py --motor 1                   # motor 1, 7 % for 2 s
-    python scripts/motor_test.py --motor 3 --throttle 5 --seconds 1.5
-    python scripts/motor_test.py --sequence                  # motors 1,2,3,4 one after another
+    python hardware/scripts/motor_test.py --motor 1                   # motor 1, 7 % for 2 s
+    python hardware/scripts/motor_test.py --motor 3 --throttle 5 --seconds 1.5
+    python hardware/scripts/motor_test.py --sequence                  # motors 1,2,3,4 one after another
 
 PROPS MUST BE OFF. You are asked to type "props off" before anything is sent.
 

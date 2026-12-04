@@ -6,6 +6,7 @@
 !/practice/
 !/setup/
 !/docs/
+!/hardware/
 
 # inside the whitelisted folders
 __pycache__/
