@@ -1,0 +1,84 @@
+<?xml version="1.0" ?>
+<!--
+  Milestone 1: a compliant hinged target that swings and rings down.
+  No ROS, no PX4. Pure Gazebo.
+
+  Run:    gz sim -r compliant_target.sdf
+  Angle:  gz topic -e -t /world/contact_world/model/compliant_target/joint_state
+  Poke:   gz topic -t /world/contact_world/wrench -m gz.msgs.EntityWrench \
+            -p 'entity: {name: "compliant_target::strip", type: LINK}, wrench: {force: {x: 0.05}}'
+-->
+<sdf version="1.9">
+  <world name="contact_world">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system"          name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system"    name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
+
+    <light type="directional" name="sun">
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="c"><geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry></collision>
+        <visual name="v"><geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- ===== the target ===== -->
+    <!-- A horizontal bar fixed in the world at 1.5 m, with a paper-like strip
+         hanging from a spring-damper hinge. The drone will later approach
+         from below. Sweep <spring_stiffness> to change the target. -->
+    <model name="compliant_target">
+      <pose>0 0 1.5 0 0 0</pose>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher"/>
+
+      <link name="bar">
+        <inertial><mass>1.0</mass><inertia><ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz></inertia></inertial>
+        <visual name="v"><geometry><cylinder><radius>0.01</radius><length>0.4</length></cylinder></geometry>
+          <pose>0 0 0 1.5708 0 0</pose>
+          <material><ambient>0.35 0.25 0.15 1</ambient><diffuse>0.45 0.32 0.2 1</diffuse></material></visual>
+      </link>
+      <joint name="bar_to_world" type="fixed">
+        <parent>world</parent><child>bar</child>
+      </joint>
+
+      <!-- strip: 15 cm long, 3 cm wide, 1 mm thick, ~10 g. Hangs down from the hinge. -->
+      <link name="strip">
+        <pose>0 0 -0.075 0 0 0</pose>
+        <inertial>
+          <mass>0.01</mass>
+          <inertia><ixx>1.875e-5</ixx><iyy>7.5e-7</iyy><izz>1.95e-5</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+        </inertial>
+        <visual name="v"><geometry><box><size>0.03 0.001 0.15</size></box></geometry>
+          <material><ambient>0.4 0.65 0.35 1</ambient><diffuse>0.5 0.8 0.45 1</diffuse></material></visual>
+        <collision name="c"><geometry><box><size>0.03 0.001 0.15</size></box></geometry></collision>
+      </link>
+
+      <!-- THE HINGE. Axis along y (the bar). spring_reference=0 is hanging straight down. -->
+      <joint name="hinge" type="revolute">
+        <parent>bar</parent>
+        <child>strip</child>
+        <pose relative_to="bar">0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1.5</lower><upper>1.5</upper></limit>
+          <dynamics>
+            <spring_reference>0.0</spring_reference>
+            <spring_stiffness>0.7</spring_stiffness>   <!-- N·m/rad. Cohen: 7.0 / 0.7 / 0.07 -->
+            <damping>0.002</damping>                    <!-- N·m·s/rad. Start small, fit from ringdown -->
+          </dynamics>
+        </axis>
+      </joint>
+    </model>
+  </world>
+</sdf>

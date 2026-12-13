@@ -1,0 +1,6 @@
+Starting >>> aerial_contact_gazebo
+Finished <<< aerial_contact_gazebo [0.30s]
+Starting >>> aerial_contact
+Finished <<< aerial_contact [1.88s]
+
+Summary: 2 packages finished [2.37s]

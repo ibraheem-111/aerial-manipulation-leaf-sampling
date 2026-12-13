@@ -1,0 +1,13 @@
+# Workspace-local tooling, installed after sourcing ros_env.sh.
+colcon-common-extensions==0.3.0
+setuptools==79.0.1
+numpy==1.26.4
+matplotlib==3.8.4
+PyYAML==6.0.2
+pytest==8.3.5
+flake8==7.1.2
+flake8-import-order==0.18.2
+flake8-quotes==3.4.0
+pydocstyle==6.3.0
+lark==1.2.2
+netifaces==0.11.0

@@ -1,0 +1,40 @@
+# SI units throughout; +theta rotates the strip downward around +y.
+world:
+  name: contact_world
+  step_size: 0.001
+  real_time_factor: 1.0  # Set 0 for unbounded Gazebo batch speed.
+target:
+  length: 0.15
+  width: 0.03
+  thickness: 0.001
+  mass: 0.01
+  stiffness: 0.02
+  damping: 0.0003
+  hinge_height: 1.5
+drone:
+  # Analytical total drone hover mass; probe_mass is added separately.
+  # Imported x500 mesh/collision/inertial data stays pinned when this changes.
+  mass: 2.0643076923076924
+  # These two parameters set the airflow field; they do not resize/reposition
+  # the pinned vendor rotor geometry. World generation warns if changed.
+  rotor_radius: 0.139615384615
+  rotor_arm: 0.174
+  rotor_plane_offset: 0.06
+  probe_length: 0.15
+  probe_radius: 0.004
+  probe_mass: 0.02
+airflow:
+  rho: 1.225
+  cd: 1.2
+  radial_spread: 1.0
+  panels: 20
+  enabled: true
+  thrust_scale: 1.0
+experiment:
+  standoff: 0.3
+  duration: 8.0
+  pulse_start: 3.0
+  pulse_duration: 0.05
+  pulse_torque: 0.002
+  log_period: 0.005
+  standoffs: [0.2, 0.3, 0.45, 0.65]

@@ -762,6 +762,7 @@ Package root: `src/uam_quad/`.
 Repository layout:
 
 ```
+AGENTS.md                 start here: index of all project knowledge, machines, open work, rules
 README.md                 this file
 setup/                    install_sim.sh (venv + ACADOS), env.sh (source per terminal), install_ros2_jazzy.sh
 src/uam_quad/             Python package
@@ -772,9 +773,11 @@ src/uam_quad/             Python package
   assets/                 F450 and OpenMANIPULATOR-X meshes
   docs/                   equations of motion, control background, MPC notes and results
 docs/media/               result plots and videos
+docs/diagrams/            control-loop block diagrams (draw.io)
+docs/project/             project history, decision log, sources outside this repo
 hardware/                 the real F450 + Cube Black (see hardware/README.md)
   docs/                   setup guide, wiring diagrams (draw.io)
-  scripts/                pixhawk_check.py (read-only board check), motor_test.py (props-off motor test)
+  scripts/                pixhawk_check.py (read-only board check), motor_test.py (props-off motor test), sik_radio.py
   px4_firmware/           trimmed PX4 v1.16.2 build for the Cube Black (FMUv3)
 practice/                 MuJoCo cheat sheet, Q&A, graded exercises
 -- created locally, not in git --

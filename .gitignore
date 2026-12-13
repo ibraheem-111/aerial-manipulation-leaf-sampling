@@ -2,6 +2,9 @@
 /*
 !/.gitignore
 !/README.md
+!/AGENTS.md
+!/CLAUDE.md
+!/legacy/
 !/src/
 !/practice/
 !/setup/

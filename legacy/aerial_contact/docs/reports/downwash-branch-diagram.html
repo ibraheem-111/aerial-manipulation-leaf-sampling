@@ -1,0 +1,241 @@
+<title>Top-Mounted Probe — Branch Interaction</title>
+<style>
+  :root{
+    --ground:#141226;--panel:#1C1834;--text:#ECE7F2;--muted:#ABA4C2;--line:#322B4F;
+    --accent:#F5A524;--cool:#38CCB6;--wood:#C08B4A;--warn:#ff9d8a;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{background:var(--ground);color:var(--text);font-family:var(--sans);line-height:1.6;}
+  .wrap{max-width:1080px;margin:0 auto;padding:6vh 24px 10vh;}
+  .eyebrow{font-family:var(--mono);font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;color:var(--cool);}
+  h1{font-size:clamp(1.6rem,3.6vw,2.3rem);font-weight:800;letter-spacing:-.02em;margin:.4rem 0 .6rem;}
+  .lede{color:var(--muted);max-width:72ch;margin:0 0 2rem;font-size:1rem;}
+  .lede b{color:var(--text);font-weight:600;}
+  .figure{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px;overflow-x:auto;}
+  svg{display:block;width:100%;height:auto;min-width:780px;}
+  .cap{color:var(--muted);font-size:.86rem;margin:.9rem 2px 0;font-family:var(--mono);letter-spacing:.02em;}
+  .notes{margin-top:2.4rem;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));}
+  .note{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;}
+  .note h3{margin:0 0 .4rem;font-size:.95rem;font-weight:700;}
+  .note p{margin:0;color:var(--muted);font-size:.9rem;}
+  .note .sym{font-family:var(--mono);color:var(--accent);}
+  .note.warn{border-color:#ff9d8a44;background:#ff9d8a10;}
+  .note.warn h3{color:var(--warn);}
+  code{font-family:var(--mono);font-size:.85em;color:var(--text);background:#ffffff0d;padding:.15em .4em;border-radius:4px;}
+</style>
+
+<div class="wrap">
+  <div class="eyebrow">Aerial contact with flexible targets</div>
+  <h1>Top-mounted probe, approach from below</h1>
+  <p class="lede">Mounting the probe on top inverts the disturbance. With a probe underneath, the rotor wake blows the target away as you close in — the error grows as you approach. With the probe on top, the target sits in the rotor <b>inflow</b>, so it is drawn gently toward the vehicle instead. The disturbance moves to the drone itself, as ceiling effect.</p>
+
+  <div class="figure">
+  <svg viewBox="0 0 1020 680" role="img" aria-label="Physics diagram of a drone with a top-mounted probe approaching a flexible branch from below, showing rotor inflow, downwash, ceiling effect and the lumped hinge model.">
+    <defs>
+      <marker id="arw" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+        <path d="M0,0 L7,3.2 L0,6.4 z" fill="#F5A524"/>
+      </marker>
+      <marker id="arwc" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+        <path d="M0,0 L7,3.2 L0,6.4 z" fill="#38CCB6"/>
+      </marker>
+      <marker id="arwm" markerWidth="8" markerHeight="8" refX="6.5" refY="2.9" orient="auto">
+        <path d="M0,0 L6.5,2.9 L0,5.8 z" fill="#ABA4C2"/>
+      </marker>
+      <marker id="arwm2" markerWidth="8" markerHeight="8" refX="1" refY="2.9" orient="auto">
+        <path d="M6.5,0 L0,2.9 L6.5,5.8 z" fill="#ABA4C2"/>
+      </marker>
+      <marker id="arww" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto">
+        <path d="M0,0 L7,3.2 L0,6.4 z" fill="#ff9d8a"/>
+      </marker>
+      <linearGradient id="jet" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#38CCB6" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#38CCB6" stop-opacity="0.02"/>
+      </linearGradient>
+    </defs>
+
+    <!-- ================= MAIN SCENE ================= -->
+
+    <!-- trunk (upper right) -->
+    <rect x="596" y="30" width="46" height="320" rx="6" fill="#3a2f26" stroke="#5a4736" stroke-width="1.5"/>
+    <g stroke="#5a4736" stroke-width="1.2" opacity=".8">
+      <path d="M606 45 L606 335"/><path d="M620 34 L620 344"/><path d="M632 52 L632 326"/>
+    </g>
+
+    <!-- branch rest position (dashed) -->
+    <path d="M598 168 Q470 186 342 206" fill="none" stroke="#ABA4C2" stroke-width="2" stroke-dasharray="7 6" opacity=".7"/>
+    <text x="238" y="196" font-family="ui-monospace,monospace" font-size="11.5" fill="#ABA4C2" opacity=".85">rest position</text>
+
+    <!-- branch deflected slightly DOWN toward the drone -->
+    <path d="M598 168 Q472 208 344 248" fill="none" stroke="#C08B4A" stroke-width="7" stroke-linecap="round"/>
+    <!-- target leaf/fruit at tip -->
+    <ellipse cx="334" cy="255" rx="19" ry="10" transform="rotate(20 334 255)" fill="#6b9c5a" stroke="#8dc27a" stroke-width="1.4"/>
+    <text x="252" y="268" font-family="ui-monospace,monospace" font-size="11.5" fill="#8dc27a">target</text>
+
+    <!-- pivot with torsional spring/damper -->
+    <circle cx="598" cy="168" r="8" fill="#141226" stroke="#C08B4A" stroke-width="3"/>
+    <path d="M598 168 m-28,-6 a9,9 0 1,1 -6,13 a16,16 0 1,1 15,-22 a22,22 0 1,1 -20,29"
+          fill="none" stroke="#F5A524" stroke-width="1.7"/>
+    <text x="516" y="130" font-family="ui-monospace,monospace" font-size="13" fill="#F5A524">k, c</text>
+    <text x="504" y="147" font-family="ui-monospace,monospace" font-size="10.5" fill="#F5A524" opacity=".75">stiffness, damping</text>
+
+    <!-- deflection angle theta (small) -->
+    <path d="M520 180 A 82 82 0 0 0 518 200" fill="none" stroke="#ABA4C2" stroke-width="1.6"/>
+    <text x="524" y="200" font-family="ui-monospace,monospace" font-size="15" fill="#ECE7F2">θ</text>
+
+    <!-- aerodynamic load: now pulling target DOWN toward the rotor plane -->
+    <g stroke="#F5A524" stroke-width="2" fill="none">
+      <path d="M420 226 L424 256" marker-end="url(#arw)"/>
+      <path d="M470 212 L474 242" marker-end="url(#arw)"/>
+      <path d="M520 198 L524 226" marker-end="url(#arw)"/>
+    </g>
+    <text x="404" y="300" font-family="ui-monospace,monospace" font-size="12.5" fill="#F5A524">F_aero — drawn toward the disc</text>
+
+    <!-- INFLOW: air sucked into rotors from above -->
+    <g stroke="#38CCB6" stroke-opacity=".62" stroke-width="1.5" fill="none">
+      <path d="M120 250 Q168 300 206 372" marker-end="url(#arwc)"/>
+      <path d="M204 214 Q206 290 212 372" marker-end="url(#arwc)"/>
+      <path d="M480 250 Q432 300 394 372" marker-end="url(#arwc)"/>
+      <path d="M396 214 Q394 290 388 372" marker-end="url(#arwc)"/>
+      <path d="M300 300 Q296 340 292 372" marker-end="url(#arwc)" stroke-dasharray="5 4"/>
+    </g>
+    <text x="74" y="238" font-family="ui-monospace,monospace" font-size="13" fill="#38CCB6">inflow</text>
+    <text x="60" y="256" font-family="ui-monospace,monospace" font-size="10.5" fill="#38CCB6" fill-opacity=".8">suction into disc</text>
+
+    <!-- DRONE (below target), probe on TOP -->
+    <g>
+      <!-- probe / gripper on top -->
+      <line x1="300" y1="398" x2="300" y2="300" stroke="#ECE7F2" stroke-width="3.4"/>
+      <path d="M300 300 L286 278" stroke="#ECE7F2" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+      <path d="M300 300 L314 278" stroke="#ECE7F2" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+      <text x="322" y="316" font-family="ui-monospace,monospace" font-size="11.5" fill="#ECE7F2" opacity=".9">top-mounted probe</text>
+
+      <!-- arms -->
+      <line x1="266" y1="408" x2="214" y2="400" stroke="#ECE7F2" stroke-width="3.4" stroke-linecap="round"/>
+      <line x1="334" y1="408" x2="386" y2="400" stroke="#ECE7F2" stroke-width="3.4" stroke-linecap="round"/>
+      <!-- body -->
+      <rect x="264" y="398" width="72" height="22" rx="6" fill="#2a2447" stroke="#ECE7F2" stroke-width="2.2"/>
+      <!-- rotor discs -->
+      <ellipse cx="214" cy="396" rx="42" ry="6.5" fill="none" stroke="#ECE7F2" stroke-width="2.4"/>
+      <ellipse cx="386" cy="396" rx="42" ry="6.5" fill="none" stroke="#ECE7F2" stroke-width="2.4"/>
+      <!-- thrust -->
+      <line x1="214" y1="388" x2="214" y2="352" stroke="#F5A524" stroke-width="2.4" marker-end="url(#arw)"/>
+      <line x1="386" y1="388" x2="386" y2="352" stroke="#F5A524" stroke-width="2.4" marker-end="url(#arw)"/>
+      <text x="196" y="344" font-family="ui-monospace,monospace" font-size="14" fill="#F5A524">T</text>
+      <text x="368" y="344" font-family="ui-monospace,monospace" font-size="14" fill="#F5A524">T</text>
+    </g>
+
+    <!-- ceiling effect on the vehicle -->
+    <path d="M446 402 L446 356" stroke="#ff9d8a" stroke-width="2.6" marker-end="url(#arww)"/>
+    <text x="456" y="378" font-family="ui-monospace,monospace" font-size="12.5" fill="#ff9d8a">ΔT  ceiling effect</text>
+    <text x="456" y="396" font-family="ui-monospace,monospace" font-size="10.5" fill="#ff9d8a" fill-opacity=".8">thrust rises near the canopy</text>
+
+    <!-- downwash below, away from target -->
+    <path d="M186 424 L414 424 L470 630 L130 630 Z" fill="url(#jet)"/>
+    <g stroke="#38CCB6" stroke-opacity=".45" stroke-width="1.4" fill="none">
+      <path d="M226 440 L206 606" marker-end="url(#arwc)"/>
+      <path d="M300 440 L300 606" marker-end="url(#arwc)"/>
+      <path d="M374 440 L394 606" marker-end="url(#arwc)"/>
+    </g>
+    <text x="500" y="530" font-family="ui-monospace,monospace" font-size="13" fill="#38CCB6">downwash</text>
+    <text x="500" y="548" font-family="ui-monospace,monospace" font-size="10.5" fill="#38CCB6" fill-opacity=".8">directed away from target</text>
+
+    <!-- standoff d (vertical) -->
+    <line x1="252" y1="272" x2="252" y2="392" stroke="#ABA4C2" stroke-width="1.5" stroke-dasharray="6 5"
+          marker-start="url(#arwm2)" marker-end="url(#arwm)"/>
+    <text x="222" y="338" font-family="ui-monospace,monospace" font-size="14" fill="#ECE7F2">d</text>
+    <text x="160" y="356" font-family="ui-monospace,monospace" font-size="10.5" fill="#ABA4C2">standoff</text>
+
+    <!-- lateral offset e -->
+    <line x1="300" y1="452" x2="334" y2="452" stroke="#ABA4C2" stroke-width="1.5"
+          marker-start="url(#arwm2)" marker-end="url(#arwm)"/>
+    <text x="306" y="470" font-family="ui-monospace,monospace" font-size="12.5" fill="#ABA4C2">e</text>
+
+    <!-- approach direction -->
+    <line x1="300" y1="640" x2="300" y2="600" stroke="#ECE7F2" stroke-width="2.2" marker-end="url(#arw)" opacity=".55"/>
+    <text x="312" y="628" font-family="ui-monospace,monospace" font-size="11" fill="#ECE7F2" opacity=".7">approach from below</text>
+
+    <!-- ================= INSET A: lumped model ================= -->
+    <g transform="translate(700,40)">
+      <rect x="0" y="0" width="300" height="228" rx="12" fill="#221D3D" stroke="#322B4F"/>
+      <text x="16" y="26" font-family="ui-monospace,monospace" font-size="10.5" fill="#38CCB6" letter-spacing="1.6">LUMPED MODEL</text>
+
+      <circle cx="240" cy="70" r="6" fill="#141226" stroke="#C08B4A" stroke-width="2.6"/>
+      <line x1="240" y1="70" x2="100" y2="70" stroke="#ABA4C2" stroke-width="1.8" stroke-dasharray="6 5" opacity=".65"/>
+      <line x1="240" y1="70" x2="106" y2="112" stroke="#C08B4A" stroke-width="5.5" stroke-linecap="round"/>
+      <path d="M180 70 A 60 60 0 0 0 186 88" fill="none" stroke="#ABA4C2" stroke-width="1.5"/>
+      <text x="186" y="88" font-family="ui-monospace,monospace" font-size="13" fill="#ECE7F2">θ</text>
+      <path d="M240 70 m-19,-4 a7,7 0 1,1 -4,10 a12,12 0 1,1 11,-16" fill="none" stroke="#F5A524" stroke-width="1.5"/>
+      <text x="250" y="54" font-family="ui-monospace,monospace" font-size="11.5" fill="#F5A524">k, c</text>
+      <line x1="164" y1="98" x2="170" y2="132" stroke="#F5A524" stroke-width="2" marker-end="url(#arw)"/>
+      <text x="112" y="152" font-family="ui-monospace,monospace" font-size="11.5" fill="#F5A524">F_aero</text>
+      <line x1="240" y1="80" x2="126" y2="114" stroke="#ABA4C2" stroke-width="1.2" stroke-dasharray="4 4"/>
+      <text x="196" y="104" font-family="ui-monospace,monospace" font-size="12" fill="#ABA4C2">r</text>
+
+      <text x="16" y="190" font-family="ui-monospace,monospace" font-size="13.5" fill="#ECE7F2">J·θ̈ + c·θ̇ + k·θ = M_aero</text>
+      <text x="16" y="210" font-family="ui-monospace,monospace" font-size="11" fill="#ABA4C2">M_aero = f(θ, d, e, T)  ← learned residual</text>
+    </g>
+
+    <!-- ================= INSET B: mount comparison ================= -->
+    <g transform="translate(700,296)">
+      <rect x="0" y="0" width="300" height="330" rx="12" fill="#221D3D" stroke="#322B4F"/>
+      <text x="16" y="26" font-family="ui-monospace,monospace" font-size="10.5" fill="#38CCB6" letter-spacing="1.6">WHY MOUNT ON TOP</text>
+
+      <!-- bottom-mounted case -->
+      <text x="16" y="52" font-family="ui-monospace,monospace" font-size="11" fill="#ff9d8a">probe below — target in the wake</text>
+      <g transform="translate(22,64)">
+        <rect x="46" y="0" width="38" height="9" rx="3" fill="#2a2447" stroke="#ECE7F2" stroke-width="1.6"/>
+        <ellipse cx="40" cy="-2" rx="18" ry="3.2" fill="none" stroke="#ECE7F2" stroke-width="1.6"/>
+        <ellipse cx="90" cy="-2" rx="18" ry="3.2" fill="none" stroke="#ECE7F2" stroke-width="1.6"/>
+        <line x1="65" y1="9" x2="65" y2="34" stroke="#ECE7F2" stroke-width="2.2"/>
+        <path d="M26 12 L104 12 L118 76 L12 76 Z" fill="#38CCB6" fill-opacity=".14"/>
+        <line x1="65" y1="42" x2="65" y2="66" stroke="#38CCB6" stroke-width="1.4" marker-end="url(#arwc)" opacity=".85"/>
+        <path d="M196 46 Q140 56 74 78" fill="none" stroke="#C08B4A" stroke-width="5" stroke-linecap="round"/>
+        <path d="M196 46 Q140 48 84 50" fill="none" stroke="#ABA4C2" stroke-width="1.4" stroke-dasharray="5 4" opacity=".55"/>
+        <text x="96" y="102" font-family="ui-monospace,monospace" font-size="10.5" fill="#ff9d8a">pushed away — error grows</text>
+      </g>
+
+      <line x1="16" y1="192" x2="284" y2="192" stroke="#322B4F"/>
+
+      <!-- top-mounted case -->
+      <text x="16" y="214" font-family="ui-monospace,monospace" font-size="11" fill="#38CCB6">probe above — target in the inflow</text>
+      <g transform="translate(22,228)">
+        <path d="M196 6 Q140 14 78 24" fill="none" stroke="#C08B4A" stroke-width="5" stroke-linecap="round"/>
+        <path d="M196 6 Q140 10 78 16" fill="none" stroke="#ABA4C2" stroke-width="1.4" stroke-dasharray="5 4" opacity=".55"/>
+        <line x1="65" y1="60" x2="65" y2="34" stroke="#ECE7F2" stroke-width="2.2"/>
+        <rect x="46" y="60" width="38" height="9" rx="3" fill="#2a2447" stroke="#ECE7F2" stroke-width="1.6"/>
+        <ellipse cx="40" cy="58" rx="18" ry="3.2" fill="none" stroke="#ECE7F2" stroke-width="1.6"/>
+        <ellipse cx="90" cy="58" rx="18" ry="3.2" fill="none" stroke="#ECE7F2" stroke-width="1.6"/>
+        <g stroke="#38CCB6" stroke-opacity=".6" stroke-width="1.3" fill="none">
+          <path d="M14 26 Q28 42 36 54" marker-end="url(#arwc)"/>
+          <path d="M116 26 Q102 42 94 54" marker-end="url(#arwc)"/>
+        </g>
+        <path d="M32 70 L98 70 L112 96 L18 96 Z" fill="#38CCB6" fill-opacity=".12"/>
+        <text x="106" y="46" font-family="ui-monospace,monospace" font-size="10.5" fill="#38CCB6">drawn in</text>
+      </g>
+    </g>
+
+  </svg>
+  </div>
+  <p class="cap">Fig. 1 — Probe mounted above the rotor plane. The target sits in the inflow region and is drawn gently toward the disc rather than blown away; the wake is directed downward, away from the branch. The vehicle, not the target, now carries the aerodynamic disturbance.</p>
+
+  <div class="notes">
+    <div class="note">
+      <h3>The sign flips</h3>
+      <p>With the probe underneath, closing the gap increases the wash on the target, which moves it further away — the error feeds itself. With the probe on top, the target is in the suction field and moves <em>toward</em> the probe. The interaction stops fighting the approach.</p>
+    </div>
+    <div class="note warn">
+      <h3>The disturbance moves to the vehicle</h3>
+      <p>Flying close beneath a surface raises rotor thrust — <span class="sym">ΔT</span>, ceiling effect — and pulls the drone upward just as it makes contact. That is now the harder half of the control problem, and it is a vehicle-side effect you can model and reject.</p>
+    </div>
+    <div class="note">
+      <h3>What the drone controls</h3>
+      <p>Standoff <span class="sym">d</span>, lateral offset <span class="sym">e</span>, closing speed, and thrust <span class="sym">T</span>. Approach is vertical from below, so the geometry is simpler than a lateral intercept.</p>
+    </div>
+    <div class="note">
+      <h3>Where learning enters</h3>
+      <p>Keep the structure <code>J·θ̈ + c·θ̇ + k·θ = M_aero</code>, identify <span class="sym">k, c, J</span> from a ringdown with no drone present, and learn <span class="sym">M_aero</span> plus the vehicle-side <span class="sym">ΔT</span> as residuals over relative pose and thrust.</p>
+    </div>
+  </div>
+</div>

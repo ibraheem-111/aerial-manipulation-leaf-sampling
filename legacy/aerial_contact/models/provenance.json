@@ -1,0 +1,115 @@
+{
+  "repository": "https://github.com/PX4/PX4-gazebo-models",
+  "commit": "5577035667afb4b63fe1f966fb1a58bbb05d905b",
+  "retrieved": "2026-09-11",
+  "files": [
+    {
+      "path": "x500_base/LICENSE",
+      "upstream_path": "models/x500_base/LICENSE",
+      "sha256": "cee4ef94e73cd38fb2886f5d7e7a04d6488f54b1e70cd8b1b29d74f38bfdba5b",
+      "bytes": 1526
+    },
+    {
+      "path": "x500_base/materials/textures/CF.png",
+      "upstream_path": "models/x500_base/materials/textures/CF.png",
+      "sha256": "3a56ec48eeaaf7774e8d3e8e5e88f6973bfa5652c610974c3eb2dbec6ec85944",
+      "bytes": 1567802
+    },
+    {
+      "path": "x500_base/materials/textures/nxp.png",
+      "upstream_path": "models/x500_base/materials/textures/nxp.png",
+      "sha256": "6c2262c84e0f5f55dbe38e712e6508d654fb6e7c427d1a19cdd62231bc2d52b1",
+      "bytes": 25522
+    },
+    {
+      "path": "x500_base/materials/textures/rd.png",
+      "upstream_path": "models/x500_base/materials/textures/rd.png",
+      "sha256": "9d8851c37dc612c336b46e41744c17fb8333a0af33ac4be93f7147f7549a8e25",
+      "bytes": 26435
+    },
+    {
+      "path": "x500_base/meshes/1345_prop_ccw.stl",
+      "upstream_path": "models/x500_base/meshes/1345_prop_ccw.stl",
+      "sha256": "ba197e0961117a3462b555d65edf3433ba8ff5691624100a185242cb5f456244",
+      "bytes": 522784
+    },
+    {
+      "path": "x500_base/meshes/1345_prop_cw.stl",
+      "upstream_path": "models/x500_base/meshes/1345_prop_cw.stl",
+      "sha256": "7aa4b61c1ddc5304c9c1f5602eacf5e2ec5eafb95dd1f2a3368342f256122fc0",
+      "bytes": 521884
+    },
+    {
+      "path": "x500_base/meshes/5010Base.dae",
+      "upstream_path": "models/x500_base/meshes/5010Base.dae",
+      "sha256": "798396a1945c7ff55a0840b77869e27affdd35fed0d784fff96b68f50f160ea0",
+      "bytes": 369574
+    },
+    {
+      "path": "x500_base/meshes/5010Bell.dae",
+      "upstream_path": "models/x500_base/meshes/5010Bell.dae",
+      "sha256": "b90a1b2dd63a8ebbe1f3339ed18cef23673e0d8f03314fd9b9533a68b6b66668",
+      "bytes": 393792
+    },
+    {
+      "path": "x500_base/meshes/CF.png",
+      "upstream_path": "models/x500_base/meshes/CF.png",
+      "sha256": "3a56ec48eeaaf7774e8d3e8e5e88f6973bfa5652c610974c3eb2dbec6ec85944",
+      "bytes": 1567802
+    },
+    {
+      "path": "x500_base/meshes/NXP-HGD-CF.dae",
+      "upstream_path": "models/x500_base/meshes/NXP-HGD-CF.dae",
+      "sha256": "7321861b113866996dfa79b403def5666d4b796810840d2c057c7b51fc315b0a",
+      "bytes": 22399616
+    },
+    {
+      "path": "x500_base/model.config",
+      "upstream_path": "models/x500_base/model.config",
+      "sha256": "4856afbdeb52f19468f56ddaf4be57c04688f347b8cef2f609daacd2d014d437",
+      "bytes": 773
+    },
+    {
+      "path": "x500_base/model.sdf",
+      "upstream_path": "models/x500_base/model.sdf",
+      "sha256": "e807dca3406f7cd5cb3d545898601c3ec17e0e5242e25cf467a69df1812cf436",
+      "bytes": 17794
+    },
+    {
+      "path": "x500_base/thumbnails/1.png",
+      "upstream_path": "models/x500_base/thumbnails/1.png",
+      "sha256": "54d00187e5a03766d5e7b73311bc6bfa22f51cd98b823a287b2da8c551c3175e",
+      "bytes": 32312
+    },
+    {
+      "path": "x500_base/thumbnails/2.png",
+      "upstream_path": "models/x500_base/thumbnails/2.png",
+      "sha256": "cb6040c119b2a382030165a2a98ab9e9cf816557808a4549c323f2a3792cb8b4",
+      "bytes": 52133
+    },
+    {
+      "path": "x500_base/thumbnails/3.png",
+      "upstream_path": "models/x500_base/thumbnails/3.png",
+      "sha256": "848f431c64b34df15c59ad874e6211695ac53ee932ad3509ebb7c6372fc67375",
+      "bytes": 28374
+    },
+    {
+      "path": "x500_base/thumbnails/4.png",
+      "upstream_path": "models/x500_base/thumbnails/4.png",
+      "sha256": "86e1b7f31a49894caeef210f43248587d6454eba467a492f9bc147bf732ae666",
+      "bytes": 27300
+    },
+    {
+      "path": "x500_base/thumbnails/5.png",
+      "upstream_path": "models/x500_base/thumbnails/5.png",
+      "sha256": "b76053e95f7aff65c6f83533fb5635554292acb26fe51376c2d62e437e350e75",
+      "bytes": 23786
+    },
+    {
+      "path": "provenance/x500_motor_model.sdf",
+      "upstream_path": "models/x500/model.sdf",
+      "sha256": "cb76a4afd439f253a8c516b1fcd3528f80347619cfa46bebb620557054fbf125",
+      "bytes": 3533
+    }
+  ]
+}
