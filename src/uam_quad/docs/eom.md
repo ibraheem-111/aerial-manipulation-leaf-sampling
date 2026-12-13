@@ -1,8 +1,9 @@
 # Equations of motion: multirotor + 3-DoF arm on top
 
 This derivation matches `uam_quad/eom.py`, which implements it and checks it against MuJoCo
-(`python -m pytest tests -k eom`). Numbers are from the default F450 model (typical specs, not
-measured on the lab airframe).
+(`python -m pytest tests -k eom`). Numbers are from the model used in every current experiment,
+`with_omx_arm(f450_stock())`: the F450 with DJI E310 propulsion and the OpenMANIPULATOR-X arm. Masses
+of the battery, ESCs and avionics are estimates, not measurements of the lab airframe.
 
 ## 1. Frames and state
 
@@ -29,13 +30,14 @@ $$
 \qquad F_B = T e_3 .
 $$
 
-For the F450 ($0.225$ m arm radius, X layout, $k_m = 0.016$ m):
+For the F450 ($0.225$ m arm radius, X layout, $k_m = 0.016$ m; rotors in PX4 quad-X order:
+front-right, rear-left, front-left, rear-right):
 
 ```
 A = [[ 1       1       1       1     ]
-     [ 0.159   0.159  -0.159  -0.159 ]
      [-0.159   0.159   0.159  -0.159 ]
-     [-0.016   0.016  -0.016   0.016 ]]
+     [-0.159   0.159  -0.159   0.159 ]
+     [-0.016  -0.016   0.016   0.016 ]]
 ```
 
 **Why it's underactuated.** $A$ has rank 4: the rotors produce thrust along $z_B$ and three moments,
@@ -43,8 +45,9 @@ never a force along $x_B$ or $y_B$. Six rigid-body DoFs, four independent inputs
 is the same: six columns, still rank 4. Fully actuated frames (Flying Hand) tilt the rotors so the
 force rows are non-zero and $A$ reaches rank 6.
 
-Motor dynamics (first order, $\tau_m = 30$ ms): $\tau_m \dot f_i = f_{i,\text{cmd}} - f_i$, with
-$0 \le f_i \le f_{\max} = 8$ N.
+Motor dynamics (first order, $\tau_m = 20$ ms, a typical value, not measured on the E310):
+$\tau_m \dot f_i = f_{i,\text{cmd}} - f_i$, with $0 \le f_i \le f_{\max} = 7.85$ N (DJI E310 maximum
+thrust, 800 g per rotor at 12 V).
 
 ## 3. The bare quadrotor (arm locked, CoM at O)
 
@@ -131,7 +134,8 @@ each coupling term has a name. Setting $c = 0$, $h = 0$, $\dot J_O = 0$ gives ba
 | $2\omega\times\dot c + \ddot c$ | **Moving CoM**: the CoM shifts as the arm moves | 44 m/s², 112 rad/s² | No |
 | $\dot J_O\,\omega$ | **Changing inertia** while the base rotates | 0.6 m/s², 30 rad/s² | No (uses current $J_O$ only) |
 
-The error column is from `check_against_mujoco(..., drop=(...))` with joint speeds of a few rad/s;
+The error column is from `check_against_mujoco(..., drop=(...))` on the generic default model (`load_model()`,
+capsule arm), with joint speeds of a few rad/s;
 at hover with slow arm motion they are much smaller. The ranking is the point: the arm reaction
 dominates rotation, which is why the fast arm swing still tilts the F450 by 10.6° with the CoM
 feedforward on.
@@ -146,9 +150,11 @@ hold for any arm motion; how $\theta$ follows $\theta_\text{cmd}$ is a separate,
 
 **Trim.** At rest ($\omega = 0$, $a_O = 0$, $\dot\theta = 0$, level):
 $T = mg$ and $M = -m\,c\times(-g e_3) = (m g\,c_y,\ -m g\,c_x,\ 0)$.
-With the default arm pose $\theta = (-0.6, 1.0, 0.4)$ on the **generic default model** (capsule arm, 8 N rotors; not the F450 + OpenMANIPULATOR-X): $m = 1.84$ kg, $c = (0.046, 0, 0.018)$ m, so
-$M_y = -0.825$ N·m. Solving $A f = (mg, 0, -0.825, 0)$: front rotors 5.81 N, rear 3.22 N.
-That's 73% of the 8 N limit before any maneuvering.
+With the nominal arm pose $\theta = (-0.6, 1.0, 0.4)$ on the F450 + OpenMANIPULATOR-X:
+$m = 1.62$ kg, $c = (0.045, 0, 0.017)$ m, so $M_y = -m g\,c_x = -0.72$ N·m. Solving
+$A f = (mg, 0, M_y, 0)$: front rotors 5.10 N, rear 2.83 N. The front rotors sit at 65% of the
+7.85 N limit before any maneuvering, which is why the realistic touch-and-push saturates them
+(see `docs/wbmpc.md`, PX4 results).
 
 **Small-angle model** (arm still, roll $\varphi$, pitch $\vartheta$, yaw $\psi$, deviations from hover):
 

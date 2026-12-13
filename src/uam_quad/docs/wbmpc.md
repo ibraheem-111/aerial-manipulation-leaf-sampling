@@ -1,7 +1,8 @@
 # Whole-body MPC for the F450 + 3-DoF arm
 
 Code: `uam_quad/wbmpc.py` (model + OCP), `scripts/mpc_task.py` (task scene, closed loop, metrics, video).
-Status (2026-10-15): flying in MuJoCo on the stock F450 with the ROBOTIS OpenMANIPULATOR-X arm.
+Status (2026-11-13): flying in MuJoCo on the stock F450 with the ROBOTIS OpenMANIPULATOR-X arm, both standalone
+(thrusts mode, the sections below) and through PX4 v1.16.2 SITL (rates mode, the last section).
 
 ## Platform used
 | Part | Source | Values |
@@ -71,7 +72,7 @@ python scripts/mpc_task.py --task sweep --T 13 --arm-wn 25 --w-base 200 --sweep-
 
 ## Limitations and next steps
 - **Perfect information:** the simulator gives exact state and the model matches the plant. Next: state-estimation noise, mass and inertia mismatch (±20%), and model error in the arm servos.
-- **Thrust as the command:** rotor thrust is commanded directly. PX4 offboard wants thrust plus body rates, so a variant with those inputs is needed for hardware.
+- **Thrust as the command:** done. Rates mode (thrust + body rates through PX4) is in the last section.
 - **No contact:** the end effector reaches the pad but contact forces aren't modeled. Next: hold contact against a surface or compliant target (the project's open gap), and rotor downwash on the target.
 - **Estimated parameters:** airframe masses beyond the frame and motors are estimates. Weigh the lab F450 and update `f450_stock(...)`.
 
@@ -180,3 +181,104 @@ Realistic results, 4 seeds:
 **Conclusion:** use the estimator in free flight, where it halves base drift, and leave it out while in contact.
 - **Likely cause (not tested):** the board adds friction and a torque through the arm that a force-only, hub-located estimate can't represent.
 - **Next:** a 6-D wrench estimate with a 3-axis fingertip force sensor.
+
+## Through PX4 SITL: rates mode (2026-10-15 to 2026-11-13)
+The same MPC flies through unmodified PX4 v1.16.2 SITL (`scripts/mpc_px4_node.py`, launched by
+`scripts/px4_experiment.py`). How to run it, the run naming and the gotchas are in the README section
+"Run with PX4 and ROS 2". The PX4 runs write to `runs/uam_quad/px4/` (not in git).
+
+**Model changes for PX4 (`MPCParams(input_mode="rates")`).**
+- The input is U = [T, ω_cmd, θ_cmd]: collective thrust, body-rate setpoint (sent to `/fmu/in/vehicle_rates_setpoint`) and arm targets.
+- PX4's rate loop is a torque source inside the coupled equations:
+  M_rate = J diag(1/τ)(ω_tgt − ω) + ω × Jω − m c × g_B. The last term is the steady gravity moment, which
+  PX4's rate integrator cancels.
+- The node sets `arm_wn = 25`, `w_base = 200`, `w_rate_cmd = 0.5` and `w_thcmd_rel = 0.5`. The last one is a cost on
+  θ_cmd − θ, which damps a 12.5 Hz arm-command limit cycle.
+- The other costs are unchanged, and the horizon is still 25 × 40 ms. T is bounded by 0 and 4 × 7.85 N, and |ω_cmd| by (3, 3, 1.5) rad/s.
+- Options:
+  - `--cancel-contact-moment` (`rate_int_cancels_contact`): PX4's rate integrator also cancels the steady moment of the contact force, r_ee × f_ext.
+  - `--yaw-model` (`yaw_rate_model`): the identified yaw loop with its delay, as a first-order Padé state z (X grows to 20 entries). ż = (2/θ)(ω_cmd,z − z), and the delayed command is ≈ 2z − ω_cmd,z.
+  - `--rotor-limits` (`rotor_limits`): soft bounds 0 ≤ f_i ≤ f_max on the rotor thrusts implied by T and M_rate.
+  - `--truth-state`: feeds the MPC MuJoCo's true state instead of PX4's estimate. Diagnostic only.
+
+**Rate-loop identification** (`--task excite`, seeds 0 and 1 to fit and seed 2 held out; free-run fit by `scripts/fit_rate_loop.py`,
+written to `runs/uam_quad/px4/rate_id_fit.json`). The full model is τ ω̇ = K ω_cmd(t − θ) − ω. The "MPC form" is a
+first-order lag with K = 1 and no delay. VAF is on the held-out seed.
+
+| Axis | Full model (τ, K, θ) | VAF | MPC form τ | VAF | Old placeholder τ = 0.05 s, VAF |
+|---|---|---|---|---|---|
+| Roll | 0.020 s, 1.02, 0.012 s | 99.3% | **0.034 s** | 95.6% | 91.5% |
+| Pitch | 0.050 s, 0.84, 0.004 s | 92.5% | **0.066 s** | 89.7% | 86.3% |
+| Yaw | **0.393 s, 1.352, 0.104 s** | **99.2%** | 0.446 s | 74.7% | −186% |
+
+The node's default `--tau-rate` is (0.034, 0.066, 0.05): roll and pitch use the MPC form. Yaw still has the
+0.05 s placeholder unless `--yaw-model` is given, which loads the full yaw model from `rate_id_fit.json`.
+
+**Touch and push through PX4.** The same 2 N then 4 N task as `push_task.py`, with the admittance loop and the force
+feedforward f_ext = −n̂ F_des. Realistic = sensor noise, +10% mass, 95% thrust, slower motors, gusty wind and
+force-sensor noise. The tags are the variants listed in the README run naming. Compare them with
+`python scripts/compare_push.py base truth cc cy cyr`, and plot one run with `python scripts/plot_px4_run.py push_px4_<tag>`.
+
+| Variant (tag prefix) | Options | 4 N phase, ideal | RMS err | 4 N phase, realistic mean (4 seeds) | RMS err | Motors saturated (realistic) | Contact lost (realistic) |
+|---|---|---|---|---|---|---|---|
+| `base` | none | 3.61 N | 0.42 N | 3.40 N | 0.89 N | 24.8% | 0.1% |
+| `truth` | `--truth-state` | 3.72 N | 0.86 N | 3.50 N | 0.94 N | not logged | 1.1% |
+| `cc` | `--cancel-contact-moment` | 3.97 N | 0.18 N | 3.38 N | 1.24 N | not logged | 0% |
+| `cy` | cc + `--yaw-model` | **4.06 N** | **0.13 N** | 3.48 N | 1.08 N | 23.3% | 0% |
+| `cyr` | cy + `--rotor-limits` | 2.95 N | 4.53 N | 2.42 N | 4.87 N | 24.5% | 47% (one flip) |
+
+What the table shows:
+- **The estimator is not the cause.** With the true state the push reaches 3.50 N, against 3.42 N with PX4's estimate.
+- **In ideal conditions, the undershoot was model mismatch.**
+  - PX4's rate integrator cancels the contact moment, but the MPC also counted it.
+  - The yaw loop has a 0.10 s delay that the model lacked.
+  - With both fixed (`cy`), the ideal push reaches 4.06 N with a 0.13 N RMS error.
+- **In realistic conditions, the motors are the limit.**
+  - The motors are saturated about a quarter of the push whatever the variant, so the mean stays near 3.5 N.
+  - `scripts/thrust_demand.py` raises the ceiling in both the plant and the MPC to measure demand: peak demand is 9.4–10.8 N per rotor against the E310's 7.85 N.
+  - Hover alone already puts the front rotors at 65% of the limit (`docs/eom.md`, section 5).
+- **Per-rotor bounds make contact unstable.** As formulated, the soft per-rotor bounds made contact unstable, so `--rotor-limits` stays off.
+  - Only collective thrust is bounded in the MPC.
+  - PX4's mixer and the plant clip the real motor commands.
+- **Pitch-rate chatter (open).** In `push_px4_cy_ideal_s0` the pitch-rate command ω_y chatters during the 4 N contact (t ≈ 21–24 s). Not investigated.
+
+**Motion capture** (`--mocap`): the bridge publishes the true pose, plus 1 mm / 0.3° noise, at 125 Hz as PX4 external vision
+(`/fmu/in/vehicle_visual_odometry`). EKF2 is set to fuse vision position and yaw, with GPS and magnetometer off.
+
+| Reach task | End-effector RMS error against truth (after 6 s) | Max | Motors saturated |
+|---|---|---|---|
+| GPS + barometer (default) | 29.8 mm (22–30 mm across runs) | – | 0% |
+| Motion capture | **10.6 mm** | 20.5 mm | 0% |
+
+**Timing.** Solve time is 3.0 ms median (100% solver success) at 50 Hz on the desktop. The loop period is 20.0 ms, with one missed tick
+(about 41 ms) per run at most. Two delays are not in the model: the 3 ms solve and the 20 ms command hold. The rate-loop lags and the yaw delay are modelled.
+
+### Experiment: contact model inside the MPC (branch `exp/contact-model-mpc`, 2026-11-06, not merged)
+`--contact-model` replaces the admittance loop and the force feedforward with a force the MPC predicts.
+- **Contact force:** F(X) = k_c s · softplus(n̂ · (p_ee − p_c) / s), with k_c = 4000 N/m (measured from a static MuJoCo push) and s = 0.2 mm.
+- **Cost:** F − F_des is added to Y with weight 0.1 N⁻².
+- **Lean reference:** the attitude reference is set to the lean the push needs.
+- **Board-offset estimate:** an estimate of where the board is, updated every tick from the raw force sensor. It is needed because 1 mm of EKF error is 4 N at this stiffness.
+- **Integral action:** through f_dist.
+
+| Realistic, mean of 4 seeds | 2 N mean | 2 N RMS err | 4 N mean | 4 N RMS err | Contact lost |
+|---|---|---|---|---|---|
+| Admittance + f_ext (baseline at the time) | 1.98 N | 0.57 N | 3.42 N | 0.87 N | 0.4% |
+| Contact model | 1.99 N | 0.45 N | **4.07 N** | 1.02 N | 0.1% |
+
+What the table shows:
+- **The mean force reaches 4 N.** The 4 N undershoot is gone.
+- **The 4 N RMS error is worse.** The integral winds up and the force overshoots to 4.5–5.5 N in seeds 1 and 3.
+- **Force prediction is poor.** The force predicted 0.2 s ahead is off by 1–4 N RMS, because millimetre-level EKF error becomes newtons at this stiffness.
+- **Status:** promising for the mean force, but the overshoot needs anti-windup before it can replace the admittance loop. The derivation, the stiffness measurement and the per-seed table are in `docs/wbmpc.md` on that branch.
+- **Merging:** the branch also carries a duplicate of the EKF2-source fix already on main (7f0b6c1 vs 2f5aa76), so merge it by hand.
+- **Results files:** its results were written to `runs/uam_quad/px4/push_px4_{ideal_s0,realistic_s0..3}.json`, the tags without a variant prefix. Those are contact-model runs, not baseline runs.
+
+### Sim open work (PX4)
+- **Motor upgrade or 4S.** The hardware has 4S packs; the model assumes the E310 on 3S at 7.85 N per rotor.
+  - Measure the 4S thrust, then rerun the realistic push with that `thrust_max` and the battery mass.
+- **Pitch-rate chatter.** Investigate the ω_y chatter during the 4 N contact.
+- **Per-rotor thrust constraint.** Find a formulation that doesn't destabilize contact.
+- **Contact-model branch.** Add anti-windup before considering a merge.
+- **Solver on the companion computer.** Benchmark it there; above about 15–20 ms per solve, lower the rate or shorten the horizon.
+- **Tests.** There are no unit tests for the rates-mode model yet.

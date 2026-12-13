@@ -145,34 +145,87 @@ bash setup/build_px4.sh          # no sudo, about 15 min the first time
 
 ROS 2 Kilted runs on the system Python 3.12, which is why it gets its own venv; the standalone `.venv` is 3.11.
 
-### Fly it (three terminals, from the repo root)
-
-In each terminal, first run:
+### Fly it: one command (from the repo root)
 
 ```bash
 source setup/env_ros.sh
+python src/uam_quad/scripts/px4_experiment.py --task reach --tag try1 --viewer
 ```
 
-Terminal 1, MuJoCo + PX4. Add `--viewer` to watch:
+`px4_experiment.py` starts MuJoCo + PX4 SITL, the DDS agent and the MPC node, waits for the node to finish, then
+shuts everything down. Options:
 
-```bash
-cd src/uam_quad && python scripts/px4_sim.py --ros
-```
+| Option | What |
+|---|---|
+| `--task reach` | climb 1 m, move the end effector 10 cm forward and 5 cm up and back, land at 20 s |
+| `--task push` | touch and push on a board: 2 N, then 4 N, release, land at 28 s |
+| `--task excite --seed N` | rate-loop identification flight (body-rate excitation) |
+| `--realistic --seed N` | sensor noise, +10% mass, 95% thrust, slower motors, gusty wind, force-sensor noise |
+| `--mocap` | motion capture into PX4's EKF2 instead of GPS (as in a mocap lab) |
+| `--viewer` | MuJoCo window |
+| `-- <node options>` | passed to the MPC node: `--cancel-contact-moment --yaw-model` (best variant), `--truth-state`, `--rotor-limits`, `--tau-rate R P Y`, `--duration`, `--height` |
 
-Wait for `Ready for takeoff!` in `runs/uam_quad/px4_sitl.log`, then start terminal 2, the PX4 ↔ ROS 2 link:
+A good run ends its node log (`runs/uam_quad/px4/<task>_<tag>_node.log`) with `done, landing. {...}`:
+- `solver_ok_pct` is 100.0 and `solve_ms_median` is about 3.
+- On `reach`, `ee_rms_mm_truth_after_6s` is about 22–30 mm with GPS and about 11 mm with `--mocap`.
+- On `push` with `--cancel-contact-moment --yaw-model`, ideal, `force_mean_4N` is about 4.06.
 
-```bash
-MicroXRCEAgent udp4 -p 8888
-```
+**Run naming and outputs** (`runs/uam_quad/px4/`, not in git):
+- Push runs write `push_px4_<tag>.json`. Their tag is `<variant>_ideal_s0` or `<variant>_realistic_s<seed>`, where the variant names the node options:
 
-Terminal 3, the whole-body MPC. It arms, climbs 1 m, moves the gripper and lands:
+  | Variant | Node options |
+  |---|---|
+  | `base` | none |
+  | `truth` | `--truth-state` |
+  | `cc` | `--cancel-contact-moment` |
+  | `cy` | `cc` + `--yaw-model` |
+  | `cyr` | `cy` + `--rotor-limits` |
 
-```bash
-cd src/uam_quad && python scripts/mpc_px4_node.py
-```
+- Reach and excite runs overwrite `mpc_px4_<task>.json` every time. The tag only names their logs.
 
-The node streams setpoints, switches PX4 to offboard mode and arms. Then it climbs 1 m, moves the gripper
-10 cm forward and 5 cm up and back, and lands at 20 s. Results go to `runs/uam_quad/px4/mpc_px4_run.json`.
+**Analysis:**
+- Table of push runs by variant:
+  ```bash
+  python src/uam_quad/scripts/compare_push.py base truth cc cy cyr
+  ```
+- Plot one run (add `--save` for a PNG):
+  ```bash
+  python src/uam_quad/scripts/plot_px4_run.py push_px4_cy_ideal_s0
+  ```
+- Rate-loop identification: excite seeds 0, 1 and 2, then `python src/uam_quad/scripts/fit_rate_loop.py`. It writes `rate_id_fit.json`, which `--yaw-model` reads.
+
+### Fly it: four terminals (to use PX4's own `pxh>` console)
+
+In each terminal, first run `source setup/env_ros.sh`. Start them in this order.
+
+1. MuJoCo + bridge only. Add `--scene push` for the board, and `--realistic --seed N` or `--mocap` as needed:
+   ```bash
+   python src/uam_quad/scripts/px4_sim.py --ros --no-px4 --viewer
+   ```
+2. The PX4 ↔ ROS 2 link:
+   ```bash
+   MicroXRCEAgent udp4 -p 8888
+   ```
+3. PX4, with the airframe parameters the bridge would have passed. Pass the same `--realistic` / `--mocap` flags as terminal 1:
+   ```bash
+   eval "$(python src/uam_quad/scripts/px4_sim.py --print-px4-env)"
+   cd external/PX4-Autopilot/build/px4_sitl_default/rootfs && ../bin/px4
+   ```
+   Wait for `Ready for takeoff!`.
+4. The MPC node. Here the node options go directly on the command line, with no `--`:
+   ```bash
+   python src/uam_quad/scripts/mpc_px4_node.py --task push --tag mytag --cancel-contact-moment --yaw-model
+   ```
+
+To stop: type `shutdown` at `pxh>`, then Ctrl+C in the other terminals.
+
+### Gotchas
+
+- **Stopping processes:** use `pgrep -x px4`, `pkill -x px4` and `pkill -x MicroXRCEAgent`. `pkill -f px4` also matches and kills the shell that runs it.
+- **Lockstep:** PX4 SITL runs in lockstep with the bridge, so always restart both together. PX4 can't join a simulation that is already running.
+- **`--mocap` start order:** EKF2 only becomes ready once the vision pose reaches it through the DDS agent, so the agent must be up before PX4 finishes starting. `px4_experiment.py` handles this.
+- **Saved parameters:** PX4 keeps its parameters in `parameters.bson` across runs. `px4_sim.py` therefore sets the EKF2 sensor sources on every run, vision for `--mocap` and GPS otherwise. Without that, a run after a mocap run never becomes ready.
+- **Solver variants:** each model variant is a separate acados build (`build/uam_wbmpc_px4*`). The first run of a new variant spends about a minute generating and compiling.
 
 **Check without ROS 2:** PX4's own takeoff and landing over MAVLink:
 
@@ -212,13 +265,38 @@ $$M_{rate} = J\,(\omega_{cmd} - \omega)/\tau_{rate} + \omega\times J\omega - m\,
   cancels.
 - The arm's motion-reaction terms (ḣ, J̇ω, c̈) stay in the model, so the MPC still predicts how arm
   motion disturbs the base.
-- τ_rate = 0.05 s for now; it should be identified from PX4.
+- τ is per axis and identified from PX4 excitation flights: roll 0.034 s and pitch 0.066 s (first-order form).
+  With `--yaw-model`, yaw uses its full identified model (τ 0.393 s, gain 1.352, delay 0.104 s, held-out
+  VAF 99.2%); without it, yaw still uses a 0.05 s placeholder. Details: `src/uam_quad/docs/wbmpc.md`.
 
 **Arm:** the bridge passes `/arm/joint_command` through the same critically damped reference model the MPC
 assumes (ω_a = 25 rad/s). The servos track it with gravity feedforward. On hardware this would be the
 Dynamixel's motion profile.
 
-### First results (2026-10-15)
+### Results through PX4 (2026-11)
+
+Full tables, the identification and the contact-model experiment are in
+[`src/uam_quad/docs/wbmpc.md`](src/uam_quad/docs/wbmpc.md#through-px4-sitl-rates-mode-2026-10-15-to-2026-11-13).
+
+- **Touch and push, 4 N phase:**
+  - Ideal: 3.61 N baseline → **4.06 N (RMS 0.13 N)** with `--cancel-contact-moment --yaw-model`.
+  - Realistic, mean of 4 seeds: about 3.5 N for every variant. It is limited by motor saturation, about 23–25% of the push.
+  - Peak demand is 9.4–10.8 N per rotor against 7.85 N available (`scripts/thrust_demand.py`).
+- **The estimator is not the cause:** with the true state the push reaches 3.50 N, against 3.42 N with PX4's estimate.
+- **Reach with motion capture into EKF2:** the end-effector error is **10.6 mm RMS**, against 29.8 mm with GPS.
+- **Timing:** solve time is 3.0 ms median at 50 Hz, and the solver succeeds 100% of the time.
+
+### Sim open work (PX4)
+
+See the list at the end of [`src/uam_quad/docs/wbmpc.md`](src/uam_quad/docs/wbmpc.md#sim-open-work-px4):
+- the 4S thrust rerun;
+- the pitch-rate chatter during the 4 N push;
+- the per-rotor thrust constraint;
+- anti-windup for the contact-model branch;
+- benchmarking the solver on the companion computer;
+- unit tests for rates mode.
+
+### First results (2026-10-15, before rate-loop identification)
 
 - **PX4 alone** (`px4_takeoff_test.py`):
   - took off to 2.5 m, held position within about 5 cm, and landed;
