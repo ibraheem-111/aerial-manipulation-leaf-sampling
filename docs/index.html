@@ -278,7 +278,7 @@ q_{min} &amp;\le q_{cmd,k}\le q_{max}
 <section id="hardware"><div class="month">06 / Hardware<span>November – December</span></div><article>
 <h2>F450 bench tests</h2>
 <p>I’m using the lab F450 to learn assembly and flight before adding an arm. After the aircraft arrived on November 16, I removed 40 unused modules from the PX4 v1.16.2 build to fit the Cube Black’s memory limits. Telemetry, radio control and ROS 2 communication work. Onboard logging remains off.</p>
-<p>On December 12, all four motors spun under transmitter control with the propellers removed. My December goal is a first flight without the arm.</p>
+<p>On December 12, all four motors spun under transmitter control with the propellers removed. I plan to complete initial flight testing without the arm in December.</p>
 </article></section>
 <section id="design"><div class="month">07 / Mechanical design<span>December</span></div><article>
 <h2>The mass estimate changes the frame choice</h2>
@@ -288,7 +288,7 @@ q_{min} &amp;\le q_{cmd,k}\le q_{max}
 <p>The frame, propulsion, arm and 5200 mAh 12C battery account for 1.711 kg. The ODROID-H5 and enclosure add about 566 g. The remainder covers landing gear, mounts, wiring, avionics and the contact test equipment.</p>
 <p>I used STEP solid volumes for custom parts, published component masses and allowances for unconfirmed hardware. I excluded electronic placeholders and assumed PETG occupies 75% of the printed volume, including walls and skins.</p>
 <p>Varying the printed material fraction from 55% to 100% and changing the allowances for unconfirmed hardware gives <a href="https://docs.google.com/spreadsheets/d/1WfofhBQd5tgXb1pbiqnb55v_9rQ26z-gVmfOfxfz55M/edit#gid=3211443" target="_blank" rel="noopener">planning scenarios of 2.63–3.25 kg</a>. These estimates exclude a collected sample. I still need to weigh the parts and assembled aircraft.</p></details>
-<p>By December’s end I plan to shortlist quadrotor and hexarotor layouts. For each, I’ll check propeller diameter, pitch, motor and ESC compatibility, and arm clearance. January’s frame decision depends on the complete mass budget and measured thrust on 4S.</p>
+<p>I plan to finish the mechanical design in December. To choose between a quadrotor and a hexarotor, I’ll compare the full mass estimates and measured thrust on 4S, then check propeller diameter, pitch, motor and ESC compatibility, and arm clearance.</p>
 <h3>Thrust available for corrections</h3>
 <p>My preliminary target is a 2:1 thrust-to-weight ratio. The simulated F450 reaches 1.98:1, yet the front rotors already use 65% of their thrust in hover with the arm forward. Over the next few days I’ll check the logs for hover, reaching and contact to investigate whether <strong>20% reserve per rotor</strong> is enough. That remains an open question.</p>
 <details><summary>Why investigate 20%? Simulation evidence and three studies</summary>
@@ -324,7 +324,8 @@ q_{min} &amp;\le q_{cmd,k}\le q_{max}
 <h2>Spring 2027 experimental plan</h2>
 <p>My goal is to reach a target in flight and hold 2 N against a wall. I’ll compare tip tracking error, force RMS error, overshoot and time out of contact with the updated simulation. A flexible target is the next step if time permits.</p>
 <div class="plan">
-<div><b>January</b><span>Verify mass and thrust, select the frame, procure parts and assemble the platform. Select a force sensor.</span></div>
+<div><b>December 2026</b><span>Complete the initial F450 flight tests, finalize the research platform’s mechanical design and prepare the parts list for the January build.</span></div>
+<div><b>January 2027</b><span>Procure parts and begin assembling the research platform. Select a force sensor for bench testing.</span></div>
 <div><b>February</b><span>Use indoor motion capture to compare offboard hover and tracking with simulation before fitting the arm.</span></div>
 <div><b>March</b><span>Integrate the arm, check force readings on the bench and complete the core reach and contact trials by March 31.</span></div>
 <div><b>April 1–15</b><span>Repeat trials and resolve discrepancies. All experiments end April 15.</span></div>
