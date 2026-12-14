@@ -49,7 +49,7 @@ Consequence: PX4's rate loop is modelled inside the MPC as a torque source.
 
 **~2026-10-15: Force control = admittance outer loop + force feedforward into the MPC.** Why: through PX4
 only motion can be commanded, and an underactuated quad pushes by tilting. Admittance is a pure damper on
-the reference, δ̇ = k_a (F_des − F), k_a = 0.006 m/(s·N), clamped to [−10, 50] mm, along n̂ only (hybrid
+the reference, δ̇ = k_a (F_des − F̄), k_a = 0.006 m/(s·N), clamped to [−10, 50] mm, along n̂ only (hybrid
 force/position). The feedforward f_ext = −n̂ F_des lets the MPC plan the lean. Consistent with Hogan 1985
 and the aerial impedance work of Ryll et al. 2019 and Bodie et al. 2019.
 

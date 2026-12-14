@@ -17,7 +17,7 @@ The physics is **MuJoCo 3.3.2**, and there are two ways to run it:
 |---|---|
 | **Platform** | DJI F450 frame + DJI E310 propulsion (7.85 N per rotor), ROBOTIS OpenMANIPULATOR-X (3 pitch joints), 1.62 kg total |
 | **Controllers** | Geometric PID cascade, LQR/LQI (fixed and gain-scheduled), whole-body MPC (CasADi + ACADOS), admittance force loop, Kalman disturbance estimator |
-| **Tasks** | Hover with arm motion, reach to a target pad, gripper trajectory tracking, touch and push on a board with 2 N and 4 N |
+| **Tasks** | Hover with arm motion, reach to a target pad, end-effector trajectory tracking, touch and push on a board with 2 N and 4 N |
 | **Test conditions** | "Ideal" and "realistic" (sensor noise, 10 ms delay, +10% mass, 95% thrust, slower motors, gusty wind, force-sensor noise) |
 
 **Contents:**
@@ -259,7 +259,9 @@ cd src/uam_quad && python scripts/px4_takeoff_test.py
 - Inputs: collective thrust T, body-rate setpoint ω_cmd, and the arm command q_cmd.
 - PX4's rate loop is modelled as a torque source inside the coupled equations:
 
-$$M_{rate} = J\,(\omega_{cmd} - \omega)/\tau_{rate} + \omega\times J\omega - m\,c\times g_B$$
+```math
+M_{rate} = J\,(\omega_{cmd} - \omega)/\tau_{rate} + \omega\times J\omega - m\,c\times g_B
+```
 
 - The last term is the steady gravity moment of the arm-shifted centre of mass, which PX4's rate integrator
   cancels.
@@ -305,11 +307,11 @@ See the list at the end of [`src/uam_quad/docs/wbmpc.md`](src/uam_quad/docs/wbmp
 - **Whole-body MPC through PX4 over ROS 2** (`mpc_px4_node.py`):
   - the solver succeeded 100% of the time, with a 3 ms median solve;
   - it held PX4's state estimate within 8 mm RMS;
-  - the gripper error against MuJoCo ground truth was 17–18 mm RMS while holding and 36 mm during the reach.
-- **Where the gripper error comes from:**
+  - the end-effector error against MuJoCo ground truth was 17–18 mm RMS while holding and 36 mm during the reach.
+- **Where the end-effector error comes from:**
   - Holding: mostly PX4's position estimate, which fuses simulated GPS (30 cm accuracy) and a barometer and
     sits 1–2 cm off the truth. Indoor manipulation will need motion capture or VIO fed to PX4's estimator.
-  - During the reach: the test pins the base while moving the gripper, which leaves a steady offset of
+  - During the reach: the test pins the base while moving the end effector, which leaves a steady offset of
     about 22 mm.
 
 ## Notation
@@ -329,7 +331,9 @@ x stays the same and y and z flip sign.
 The attitude is the rotation **R** that maps body vectors into the world frame (v_W = R v_B). It can be
 written as three angles, applied as yaw, then pitch, then roll (ZYX):
 
-$$R = R_z(\psi)\,R_y(\theta)\,R_x(\phi)$$
+```math
+R = R_z(\psi)\,R_y(\theta)\,R_x(\phi)
+```
 
 | Angle | Symbol | About | Positive means | Effect on the drone |
 |---|---|---|---|---|
@@ -337,22 +341,24 @@ $$R = R_z(\psi)\,R_y(\theta)\,R_x(\phi)$$
 | **Pitch** | θ (theta) | y_B (left axis) | Nose down | Thrust tilts toward +x: the drone accelerates forward |
 | **Yaw** | ψ (psi) | z (up) | Nose turns left (counter-clockwise from above) | Heading only; thrust direction unchanged |
 
-For small angles, the forces from tilting the total thrust f ≈ mg are about
+For small angles, the forces from tilting the collective thrust T ≈ mg are about
 
-$$\ddot x \approx g\,\theta,\qquad \ddot y \approx -g\,\phi,\qquad \ddot z \approx f/m - g.$$
+```math
+\ddot x \approx g\,\theta,\qquad \ddot y \approx -g\,\phi,\qquad \ddot z \approx T/m - g.
+```
 
 That is why a quadrotor has to tilt to move sideways: it is **underactuated**, with 4 rotor inputs
 for 6 degrees of freedom.
 
 How the code stores attitude:
-- **Quaternion** q = (w, x, y, z) in `qpos[3:7]`, body → world. It has no singularity, while Euler angles
+- **Quaternion** Q = (Q_w, Q_x, Q_y, Q_z) in `qpos[3:7]`, body → world. It has no singularity, while Euler angles
   have one at θ = ±90°.
-- **Controllers** work with R or q directly, never with Euler angles.
-- **MPC cost:** penalizes the quaternion's vector part (q_x, q_y, q_z) ≈ ½(φ, θ, ψ) for small angles. So
+- **Controllers** work with R or Q directly, never with Euler angles.
+- **MPC cost:** penalizes the quaternion's vector part (Q_x, Q_y, Q_z) ≈ ½(φ, θ, ψ) for small angles. So
   "attitude weight (40, 40, 20)" means roll 40, pitch 40, yaw 20.
 - **"Tilt" in the results** is the angle between z_B and the world z: arccos(R₃₃).
 
-**Angular velocity** ω = (p, q, r) is about (x_B, y_B, z_B), i.e. roll rate, pitch rate and yaw rate,
+**Angular velocity** ω = (ω_x, ω_y, ω_z) is about (x_B, y_B, z_B), i.e. roll rate, pitch rate and yaw rate,
 in the body frame (`qvel[3:6]`). Linear velocity v is in the world frame (`qvel[0:3]`).
 
 ### Arm joints
@@ -360,10 +366,11 @@ in the body frame (`qvel[3:6]`). Linear velocity v is in the world frame (`qvel[
 The three arm joints all rotate about **y_B**, the same axis as pitch. That is why the arm's reaction
 torque shows up almost entirely in pitch.
 
-To avoid a clash with pitch θ, this README writes them as **q₁, q₂, q₃**. In the code they are
+To avoid a clash with pitch θ, every document in this repo writes them as **q = (q₁, q₂, q₃)**, with rates q̇
+and commands q_cmd. The attitude quaternion is a capital Q. In the code they are
 `th` / `th[0..2]` (MuJoCo joints `arm_j1..3`).
 - **Sign:** positive bends the link downward (nose-down sense).
-- **Link angles:** link k points at angle φ_k = q₁ + … + q_k in the body x–z plane, with 0 = straight
+- **Link angles:** link k points at angle α_k = q₁ + … + q_k in the body x–z plane, with 0 = straight
   forward.
 - **Nominal pose:** (q₁, q₂, q₃) = (−0.6, 1.0, 0.4) rad, i.e. shoulder up, elbow down, wrist slightly down.
 
@@ -371,13 +378,20 @@ To avoid a clash with pitch θ, this README writes them as **q₁, q₂, q₃**.
 
 | Symbol | Meaning | Code |
 |---|---|---|
-| m, J | Total mass; inertia about O in B (depends on the arm pose) | `mass_terms`, `mj_fullM` |
+| X, U, Y | MPC state, input and output | `x`, `u` in `wbmpc.py` |
+| m, J | Total mass; inertia about O in B (depends on the arm pose q) | `mass_terms`, `mj_fullM` |
 | c | Centre of mass relative to O, in B (moves with the arm) | `c` in `wbmpc.py` |
 | h | Angular momentum of the arm relative to the base | `h` |
 | f = (f₁…f₄) | Rotor thrusts [N], 0 ≤ fᵢ ≤ 7.85 N | `ctrl[0:4]`, `u[:4]` |
-| A | Allocation matrix: [Σf, M_x, M_y, M_z] = A f | `UAMConfig.allocation_matrix` |
-| p_ee | Fingertip / gripper position, world frame | site `ee`, `wb.f_ee` |
-| f_ext | External force on the fingertip (contact), world frame | MPC parameter `p[0:3]` |
+| T, M | Collective thrust T = Σfᵢ along z_B; body moments M = (M_x, M_y, M_z) | |
+| ω_cmd, τ, t_d | Body-rate setpoint sent to PX4; rate-loop time constant (per axis) and delay | `tau_rate` |
+| τ_m, τ_F | Rotor time constant (20 ms); force-filter time constant (30 ms) | |
+| ω_a | Natural frequency of the arm reference model (25 rad/s) | `arm_wn` |
+| F, F̄, F_des | Normal contact force, its filtered measurement, and the setpoint | |
+| δ, k_a | Admittance offset of the end-effector reference along n̂; admittance gain | |
+| A | Allocation matrix: [T, M_x, M_y, M_z] = A f | `UAMConfig.allocation_matrix` |
+| p_ee | End-effector position, world frame | site `ee`, `wb.f_ee` |
+| f_ext | External force on the end effector (contact), world frame | MPC parameter `p[0:3]` |
 | d | Estimated disturbance force on the base, world frame | MPC parameter `p[3:6]`, `DisturbanceKF.d` |
 | n̂ | Board normal (pointing into the board) = +x | `N_HAT` |
 
@@ -397,14 +411,14 @@ To avoid a clash with pitch θ, this README writes them as **q₁, q₂, q₃**.
 **Rotors:** four MuJoCo `general` actuators on sites.
 - Thrust acts along z_B.
 - Reaction yaw torque is −spin · 0.016 · fᵢ.
-- First-order motor lag: τ = 20 ms (`dyntype="filter"`). The lagged thrust is MuJoCo's `act` state.
+- First-order motor lag: τ_m = 20 ms (`dyntype="filter"`). The lagged thrust is MuJoCo's `act` state.
 - PX4 quad-X motor order.
 
 **Arm:** OpenMANIPULATOR-X joints 2–4 (`with_omx_arm()`), using the CAD masses, inertias and meshes.
 - Mounted 3 cm above the hub.
 - Driven by MuJoCo `position` servos (kp 20 N·m/rad, torque limit 4.1 N·m = XM430-W350 stall torque at 12 V).
 - The controllers send joint targets plus a gravity feedforward.
-- Fingertip: an 8 mm sphere.
+- End effector: an 8 mm sphere at the tip of the last link.
 
 **Physics:** 500 Hz (2 ms step). There is no aerodynamics model. Wind is an external force applied
 with `xfrc_applied`.
@@ -412,19 +426,19 @@ with `xfrc_applied`.
 **Equations of motion** ([docs/eom.md](src/uam_quad/docs/eom.md)): coupled Newton–Euler about the
 base origin O, with the arm's moving centre of mass and momentum:
 
-$$
-\begin{bmatrix} m I & -m\,\hat c \\ m\,\hat c & J \end{bmatrix}
+```math
+\begin{bmatrix} m\,\mathbb{I} & -m\,\hat c \\ m\,\hat c & J \end{bmatrix}
 \begin{bmatrix} a_B \\ \dot\omega \end{bmatrix} =
 \begin{bmatrix}
 F_B + m g_B - m\,(\omega\times(\omega\times c) + 2\,\omega\times\dot c + \ddot c) \\
 M_B + m\,c\times g_B - \dot J\omega - \omega\times J\omega - \dot h - \omega\times h
 \end{bmatrix},
 \qquad \dot v = R\,a_B
-$$
+```
 
 The terms:
 - a_B is the base-origin acceleration in B, and g_B = Rᵀ(0, 0, −9.81).
-- F_B = (0, 0, Σfᵢ) + Rᵀ f_ext + Rᵀ d.
+- F_B = (0, 0, T) + Rᵀ f_ext + Rᵀ d, with T = Σfᵢ.
 - M_B = (M_x, M_y, M_z) from A f + r_ee × Rᵀ f_ext.
 
 The **arm coupling** is the set of terms that depend on how the arm moves: ċ, c̈, J̇ and ḣ.
@@ -438,7 +452,7 @@ The **arm coupling** is the set of terms that depend on how the arm moves: ċ, c
 ```mermaid
 flowchart LR
     subgraph Plan["Task layer (scripts)"]
-        REF["Reference generator<br/>min-jerk gripper and base paths<br/>force setpoint"]
+        REF["Reference generator<br/>min-jerk end-effector and base paths<br/>force setpoint"]
         ADM["Admittance loop<br/>(push task)"]
     end
     subgraph Ctrl["Controller (pick one)"]
@@ -454,13 +468,13 @@ flowchart LR
     end
     SENS["Sensors<br/>noise + 10 ms delay<br/>contact-force sensor"]
     REF --> Ctrl
-    ADM -->|"fingertip ref along n̂"| MPC
+    ADM -->|"end-effector ref along n̂"| MPC
     REF -->|"F_des"| ADM
     Ctrl -->|"thrusts f₁..f₄ [N]"| ROT
     Ctrl -->|"joint targets q_cmd [rad]"| SRV
     Sim --> SENS
-    SENS -->|"state x"| Ctrl
-    SENS -->|"F_meas"| ADM
+    SENS -->|"state X"| Ctrl
+    SENS -->|"F̄"| ADM
     SENS --> KF
     KF -->|"d (world, N)"| MPC
 ```
@@ -485,8 +499,10 @@ tracking control of a quadrotor UAV on SE(3)".
 
 **Outer loop (position → desired force, world frame):**
 
-$$F_d = -k_x e_x - k_v e_v - k_i\!\int e_x\,dt + m g\,e_3 + m\,\ddot p_d,
-\qquad e_x = p - p_d,\; e_v = v - v_d$$
+```math
+F_d = -k_x e_x - k_v e_v - k_i\!\int e_x\,dt + m g\,e_3 + m\,\ddot p_d,
+\qquad e_x = p - p_d,\; e_v = v - v_d
+```
 
 - Gains: k_x = m ω_p², k_v = 2 ζ_p ω_p m, k_i = k_x · `pos_ki`.
 - Default: ω_p = 2.5 rad/s, ζ_p = 0.9.
@@ -495,24 +511,30 @@ $$F_d = -k_x e_x - k_v e_v - k_i\!\int e_x\,dt + m g\,e_3 + m\,\ddot p_d,
 **Desired attitude:** this is where roll and pitch come from. The thrust axis must point along F_d,
 and yaw ψ_d fixes the heading:
 
-$$b_{3d} = \frac{F_d}{\lVert F_d\rVert},\quad b_{1c} = (\cos\psi_d, \sin\psi_d, 0),\quad
-b_{2d} = \frac{b_{3d}\times b_{1c}}{\lVert\cdot\rVert},\quad R_d = [\,b_{2d}\times b_{3d},\; b_{2d},\; b_{3d}\,]$$
+```math
+b_{3d} = \frac{F_d}{\lVert F_d\rVert},\quad b_{1c} = (\cos\psi_d, \sin\psi_d, 0),\quad
+b_{2d} = \frac{b_{3d}\times b_{1c}}{\lVert\cdot\rVert},\quad R_d = [\,b_{2d}\times b_{3d},\; b_{2d},\; b_{3d}\,]
+```
 
 **Collective thrust and inner loop (attitude → body moment):**
 
-$$f = F_d\cdot R e_3,\qquad
+```math
+T = F_d\cdot R e_3,\qquad
 e_R = \tfrac12\,(R_d^\top R - R^\top R_d)^\vee,\qquad
-M = -k_R e_R - k_\Omega\,\omega + \omega\times J\omega \;-\; R^\top\!\big(c_W\times(-mg\,e_3)\big)$$
+M = -k_R e_R - k_\Omega\,\omega + \omega\times J\omega \;-\; R^\top\!\big(c_W\times(-mg\,e_3)\big)
+```
 
 - The last term is the **CoM feedforward**: it cancels the gravity moment of the arm-shifted centre of
   mass c_W.
-- Gains: k_R = J ω_a², k_Ω = 2 ζ_a ω_a J, with ω_a = 18 rad/s, ζ_a = 0.8.
+- Gains: k_R = J ω_R², k_Ω = 2 ζ_R ω_R J, with ω_R = 18 rad/s, ζ_R = 0.8.
 
-**Allocation:** f_rotors = clip(A⁺ [f; M], 0, f_max).
+**Allocation:** f = clip(A⁺ [T; M], 0, f_max).
 
 **Arm:** inverse kinematics from the *measured* base pose, at 50 Hz (`ik()` in `scripts/compare_controllers.py`):
 
-$$q_{arm} = \arg\min_{q_{lo}\le q\le q_{hi}} \big\lVert\, \mathrm{FK}_{xz}(q) - [R^\top(p_{ee,d} - p)]_{xz}\big\rVert^2$$
+```math
+q_{cmd} = \arg\min_{q_{lo}\le q\le q_{hi}} \big\lVert\, \mathrm{FK}_{xz}(q) - [R^\top(p_{ee,d} - p)]_{xz}\big\rVert^2
+```
 
 This controller is decoupled: it never models how the arm's motion pushes the drone. Under noise this
 creates a loop: the base wobbles → the IK moves the arm → the arm's reaction moves the base.
@@ -524,16 +546,22 @@ creates a loop: the base wobbles → the IK moves the arm → the arm's reaction
 **Linearization:** around hover at an arm pose q̄ (`hover_trim`), with
 `mjd_transitionFD` (discrete time, dt = 2 ms). The state is in MuJoCo's tangent space:
 
-$$\delta x = [\,\delta p,\ \delta r,\ \delta q_{arm},\ \delta v,\ \delta\omega,\ \delta\dot q_{arm},\ \delta f\,]\in\mathbb R^{22},
-\qquad z_{k+1} = z_k + dt\,\delta p_k$$
+```math
+\delta X = [\,\delta p,\ \delta r,\ \delta q,\ \delta v,\ \delta\omega,\ \delta\dot q,\ \delta f\,]\in\mathbb R^{22},
+\qquad z_{k+1} = z_k + dt\,\delta p_k
+```
 
 Here δr is the attitude error as a rotation vector, which is ≈ (δφ, δθ, δψ) for small angles, and
 δf is the four lagged rotor thrusts. The augmented system and the gain:
 
-$$A_a = \begin{bmatrix} A & 0\\ dt\,C & I\end{bmatrix},\quad B_a = \begin{bmatrix}B\\0\end{bmatrix},\qquad
-P = \mathrm{DARE}(A_a, B_a, Q, R),\quad K = (R + B_a^\top P B_a)^{-1} B_a^\top P A_a$$
+```math
+A_a = \begin{bmatrix} A & 0\\ dt\,C & I\end{bmatrix},\quad B_a = \begin{bmatrix}B\\0\end{bmatrix},\qquad
+P = \mathrm{DARE}(A_a, B_a, Q, R),\quad K = (R + B_a^\top P B_a)^{-1} B_a^\top P A_a
+```
 
-$$f = f_{trim} - K\,[\delta x;\ z]$$
+```math
+f = f_{trim} - K\,[\delta X;\ z]
+```
 
 - **Weights:** Q = diag(position 40, attitude 20, velocity 8, body rate 1, integral 20), R = I.
 - **Inputs:** the four rotor thrusts only. The arm uses the same IK as above.
@@ -551,61 +579,73 @@ The variants:
 
 **State and input:**
 
-$$x = [\,p\ (3),\ q\ (4),\ v\ (3),\ \omega\ (3),\ q_{arm}\ (3),\ \dot q_{arm}\ (3)\,]\in\mathbb R^{19},\qquad
-u = [\,f_1..f_4,\ q_{cmd}\ (3)\,]\in\mathbb R^{7}$$
+```math
+X = [\,p\ (3),\ Q\ (4),\ v\ (3),\ \omega\ (3),\ q\ (3),\ \dot q\ (3)\,]\in\mathbb R^{19},\qquad
+U = [\,f_1..f_4,\ q_{cmd}\ (3)\,]\in\mathbb R^{7}
+```
 
 **Model:** the full coupled equations of motion above, written symbolically. Parameters
-p = [f_ext, d] (world frame) let the solver plan with a known contact force and the estimated
+P = [f_ext, d] (world frame) let the solver plan with a known contact force and the estimated
 disturbance. The arm follows a critically damped reference model:
 
-$$\ddot q_{arm} = \omega_a^2\,(q_{cmd} - q_{arm}) - 2\,\omega_a\,\dot q_{arm}\qquad(\omega_a = 25\ \text{rad/s})$$
+```math
+\ddot q = \omega_a^2\,(q_{cmd} - q) - 2\,\omega_a\,\dot q\qquad(\omega_a = 25\ \text{rad/s})
+```
 
-The stiff joint servos track this model, with gravity feedforward. Because the MPC knows q̈_arm, it
+The stiff joint servos track this model, with gravity feedforward. Because the MPC knows q̈, it
 **predicts the arm's reaction torque and centre-of-mass shift** and tilts or throttles the rotors ahead of time.
 
 **Optimal control problem**, solved every 20 ms. The horizon is N = 25 steps × 0.04 s = 1 s:
 
-$$\min_{u_0..u_{N-1}}\ \sum_{k=0}^{N-1}\lVert y(x_k,u_k) - y_k^{ref}\rVert_W^2 + \lVert y_N(x_N) - y_N^{ref}\rVert_{5W}^2
-\quad\text{s.t.}\quad x_{k+1} = \Phi_{RK4}(x_k,u_k,p),\ x_0 = \hat x$$
+```math
+\min_{U_0..U_{N-1}}\ \sum_{k=0}^{N-1}\lVert Y(X_k,U_k) - Y_k^{ref}\rVert_W^2 + \lVert Y_N(X_N) - Y_N^{ref}\rVert_{5W}^2
+\quad\text{s.t.}\quad X_{k+1} = \Phi_{RK4}(X_k,U_k,P),\ X_0 = \hat X
+```
 
-$$y = [\,p_{ee}(x),\ p,\ (q_x,q_y,q_z),\ v,\ \omega,\ q_{arm},\ \dot q_{arm},\ f,\ q_{cmd}\,]$$
+```math
+Y = [\,p_{ee}(X),\ p,\ (Q_x,Q_y,Q_z),\ v,\ \omega,\ q,\ \dot q,\ f,\ q_{cmd}\,]
+```
 
-$$W = \mathrm{diag}(\underbrace{400}_{\text{gripper}},\ \underbrace{200}_{\text{base}},\ \underbrace{40,40,20}_{\text{roll, pitch, yaw}},\ \underbrace{4}_{v},\ \underbrace{1}_{\omega},\ 0.02,\ 0.002,\ 0.02,\ 0.02)$$
+```math
+W = \mathrm{diag}(\underbrace{400}_{\text{end effector}},\ \underbrace{200}_{\text{base}},\ \underbrace{40,40,20}_{\text{roll, pitch, yaw}},\ \underbrace{4}_{v},\ \underbrace{1}_{\omega},\ 0.02,\ 0.002,\ 0.02,\ 0.02)
+```
 
 **Constraints:**
 - 0 ≤ fᵢ ≤ 7.85 N.
-- Joint limits on q_arm and q_cmd.
-- |q_x|, |q_y| ≤ 0.6, a tilt sanity bound.
+- Joint limits on q and q_cmd.
+- |Q_x|, |Q_y| ≤ 0.6, a tilt sanity bound.
 
 **Solver:** SQP-RTI (one QP per step), Gauss–Newton Hessian, HPIPM, explicit RK4. The median solve is
 **2.5 ms**.
 
 **Offset-free tracking:** the nominal model is wrong in the realistic runs. There are two options:
-- **(a)** An integrator on the gripper error that shifts the gripper reference (`mpc`).
+- **(a)** An integrator on the end-effector error that shifts the end-effector reference (`mpc`).
 - **(b)** The Kalman disturbance estimate d passed in as a parameter (`mpc_kf`, section 5).
 
 ### 4. Force control for touch and push (admittance + force-aware MPC)
 
-`scripts/push_task.py`. The fingertip pushes on a vertical board along n̂ = +x (world).
+`scripts/push_task.py`. The end effector pushes on a vertical board along n̂ = +x (world).
 
 **Force measurement:** the force comes from MuJoCo's contact solver (`mj_contactForce`), a stand-in
-for a fingertip force sensor. It is low-pass filtered with τ = 30 ms. In the realistic runs it also
+for an end-effector force sensor. It is low-pass filtered with τ_F = 30 ms; the filtered value is F̄. In the realistic runs it also
 has 0.1 N noise.
 
-**Admittance loop** (50 Hz): the fingertip reference moves into the board until the force matches the
+**Admittance loop** (50 Hz): the end-effector reference moves into the board until the force matches the
 setpoint:
 
-$$\dot\delta = k_a\,(F_{des} - F_{meas}),\quad k_a = 0.006\ \tfrac{\text{m/s}}{\text{N}},\quad \delta\in[-0.01, 0.05]\ \text{m},\qquad
-p_{ee}^{ref} = p_{pre} + \hat n\,(0.01 + \delta)$$
+```math
+\dot\delta = k_a\,(F_{des} - \bar F),\quad k_a = 0.006\ \tfrac{\text{m/s}}{\text{N}},\quad \delta\in[-0.01, 0.05]\ \text{m},\qquad
+p_{ee}^{ref} = p_{pre} + \hat n\,(0.01 + \delta)
+```
 
 **Contact detection with hysteresis:**
-- Contact is declared when F_meas > 0.3 N.
-- It is released only after F_meas < 0.1 N for 0.1 s.
+- Contact is declared when F̄ > 0.3 N.
+- It is released only after F̄ < 0.1 N for 0.1 s.
 
 This stops noise from switching the feedforward on and off.
 
 **Force-aware MPC:** while in contact, the MPC is told f_ext = −n̂ F_des, the board pushing back on the
-fingertip. So it plans the lean (about 14° at 4 N) instead of being pushed off. The "plain MPC" variant
+end effector. So it plans the lean (about 14° at 4 N) instead of being pushed off. The "plain MPC" variant
 treats the push as an unknown disturbance.
 
 ### 5. Kalman disturbance estimator
@@ -626,10 +666,12 @@ It does not estimate torques.
 should have moved. Any steady difference must come from an extra force. Each world axis i ∈ {x, y, z}
 has its own 3-state filter:
 
-$$s = [\,p_i,\ v_i,\ d_i\,],\qquad
+```math
+s = [\,p_i,\ v_i,\ d_i\,],\qquad
 s_{k+1} = \begin{bmatrix}1 & dt & \tfrac{dt^2}{2m}\\ 0 & 1 & \tfrac{dt}{m}\\ 0&0&1\end{bmatrix}s_k
 + \begin{bmatrix}\tfrac{dt^2}{2}\\ dt\\ 0\end{bmatrix}a_{i,k} + w_k,\qquad
-z_k = [\,p_i,\ v_i\,] + \nu_k$$
+z_k = [\,p_i,\ v_i\,] + \nu_k
+```
 
 **Prediction term.** a_k is the acceleration the nominal model predicts (`WholeBodyModel.f_dyn`) from:
 - the measured state
@@ -641,8 +683,10 @@ motor lag right matters: without it, the filter reads every throttle change as a
 
 **Noise settings:**
 
-$$Q = \mathrm{diag}\big((\tfrac12\sigma_a dt^2)^2,\ (\sigma_a dt)^2,\ \sigma_d^2\,dt\big),\quad
-R = \mathrm{diag}(\sigma_p^2, \sigma_v^2)$$
+```math
+Q = \mathrm{diag}\big((\tfrac12\sigma_a dt^2)^2,\ (\sigma_a dt)^2,\ \sigma_d^2\,dt\big),\quad
+R = \mathrm{diag}(\sigma_p^2, \sigma_v^2)
+```
 
 - σ_a = 1 m/s² is the unmodelled acceleration.
 - σ_d = 0.3 N/√s is how fast d may drift.
@@ -663,7 +707,7 @@ filter settles at −2.0 to −2.5 N. With 0.335 N mean wind it reads d_x of abo
 All numbers come from the scripts above. Each JSON file is in `runs/uam_quad/` after you run the script.
 Videos and plots are in [`docs/media/`](docs/media).
 
-### Arm-driven gripper tracking (`compare_controllers.py`, gripper RMS error while the arm moves)
+### Arm-driven end-effector tracking (`compare_controllers.py`, end-effector RMS error while the arm moves)
 
 | Controller | Ideal | Realistic (2 seeds) |
 |---|---|---|
@@ -674,13 +718,13 @@ Videos and plots are in [`docs/media/`](docs/media).
 | **Whole-body MPC** | **1.1 mm** | **7 mm** |
 
 **Wind sweep** (`sweep_wind.py`): only the MPC survives a mean wind above 0.75 N. It still flies at
-3.5 N mean with 5 N gusts, with 202 mm gripper error and 1 crash in 2 runs. For scale, the drone weighs 15.9 N.
+3.5 N mean with 5 N gusts, with 202 mm end-effector error and 1 crash in 2 runs. For scale, the drone weighs 15.9 N.
 
 ![controller comparison](docs/media/compare.png)
 
 ### Touch and push (`push_task.py`)
 
-Fingertip on a vertical board: 2 N from 9 s, 4 N from 15 s, release at 20 s. "Contact lost" is the share
+End effector on a vertical board: 2 N from 9 s, 4 N from 15 s, release at 20 s. "Contact lost" is the share
 of the 11–20 s push window with under 0.05 N.
 
 | Run | 2 N phase, mean force | 4 N phase, mean force | Contact lost | Max tilt |
@@ -699,12 +743,12 @@ switched on and off with the noisy force signal, and contact was lost 45% of the
 
 **Free flight** (arm-driven tracking task):
 
-| Offset-free method | Gripper RMS | Base deviation RMS | Max tilt | Crashes |
+| Offset-free method | End-effector RMS | Base deviation RMS | Max tilt | Crashes |
 |---|---|---|---|---|
-| MPC + integrator on the gripper error | 9.1 mm | 41.9 mm | 6.9° | 0 / 4 |
+| MPC + integrator on the end-effector error | 9.1 mm | 41.9 mm | 6.9° | 0 / 4 |
 | **MPC + Kalman estimator** | **8.9 mm** | **21.9 mm** | 8.0° | 0 / 4 |
 
-The estimator **halves base drift** with the same gripper accuracy. It finds the injected errors:
+The estimator **halves base drift** with the same end-effector accuracy. It finds the injected errors:
 d_z = −2.0 to −2.5 N (−2.4 N expected from the mass and thrust mismatch), and d_x = 0.2 to 1.0 N of wind.
 
 **Touch and push** (force-aware MPC, realistic). The estimate never acts along the board normal:
@@ -722,7 +766,7 @@ In contact, every variant was worse than leaving the estimate out, so the final 
 
 A likely reason (not yet tested) is that in contact the board adds friction and a torque about the hub
 through the arm. A force-only estimate at the hub can't represent either. The next step is a 6-D
-(force + torque) estimate with a 3-axis fingertip force sensor.
+(force + torque) estimate with a 3-axis end-effector force sensor.
 
 Videos:
 - [MPC reach task](docs/media/mpc_task.mp4)
@@ -793,7 +837,7 @@ practice/                 MuJoCo cheat sheet, Q&A, graded exercises
 | **PX4 + ROS 2 setup:** MPC node → thrust + body rates → `/fmu/in/vehicle_rates_setpoint` → PX4 SITL (MuJoCo physics) | Same node, same topics, a real PX4 flight controller over uXRCE-DDS (serial or Ethernet) instead of SITL. PX4 runs the rate loop and the mixer. |
 | `/arm/joint_command` → bridge → MuJoCo position servos | `/arm/joint_command` → a Dynamixel ROS 2 driver → XM430s over the U2D2 bus |
 | PX4 EKF2 on simulated IMU, mag, baro, GPS | PX4 EKF2 + motion capture or VIO for pose, Dynamixel encoders for the arm |
-| Contact force from `mj_contactForce` | Fingertip load cell or force-sensitive resistor, or estimated from servo currents |
+| Contact force from `mj_contactForce` | End-effector load cell or force-sensitive resistor, or estimated from servo currents |
 
 Weigh the real airframe and thrust-test the motors, then override `f450_stock(base_mass=..., thrust_max=...)`.
 
@@ -805,7 +849,7 @@ Hardware bring-up (setup guide, wiring, board check and motor test scripts, flig
 - **Masses:** the F450 battery, ESC and avionics masses are estimates, not measurements.
 - **Aerodynamics:** none. There is no downwash, ground effect or rotor drag. Wind is a force at the hub.
 - **Arm:** planar (3 pitch joints), so it can't reach sideways without yawing the drone. There is no gripper
-  yet: the fingertip is a sphere.
+  yet: the end effector is a sphere.
 - **Force sensing:** contact force comes from the simulator. A real sensor will be noisier and slower.
 - **Estimator:** it estimates force only, not torque. In contact it is limited to the axes along the board.
 

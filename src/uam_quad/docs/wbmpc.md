@@ -13,11 +13,11 @@ Status (2026-11-13): flying in MuJoCo on the stock F450 with the ROBOTIS OpenMAN
 | Total | | 1.617 kg; hover with arm forward: 5.1 N front, 2.8 N rear |
 
 ## Prediction model
-State (19): position, quaternion, world velocity, body rates, 3 joint angles, 3 joint rates.
-Input (7): four rotor thrusts and three joint commands.
+State X (19): position p, quaternion Q, world velocity v, body rates ω, 3 joint angles q, 3 joint rates q̇.
+Input U (7): four rotor thrusts f and three joint commands q_cmd. Symbols are defined in the README section "Notation".
 
-- **Base:** the coupled Newton–Euler equations from `docs/eom.md`, written symbolically in CasADi. They include the CoM offset c(θ), the inertia J_O(θ), and the arm-motion terms ḣ, ċ, c̈ and J̇.
-- **Arm:** a critically damped reference model, θ̈ = ω_a²(θ_cmd − θ) − 2ω_a θ̇. In the simulator, stiff joint servos with gravity feedforward track this model's output. So the MPC knows θ̈, and therefore the arm's reaction on the base.
+- **Base:** the coupled Newton–Euler equations from `docs/eom.md`, written symbolically in CasADi. They include the CoM offset c(q), the inertia J(q), and the arm-motion terms ḣ, ċ, c̈ and J̇.
+- **Arm:** a critically damped reference model, q̈ = ω_a²(q_cmd − q) − 2ω_a q̇. In the simulator, stiff joint servos with gravity feedforward track this model's output. So the MPC knows q̈, and therefore the arm's reaction on the base.
 - **Check against MuJoCo:** the CasADi model matches MuJoCo's accelerations to 10⁻⁹ m/s² and 10⁻⁷ rad/s², and the end-effector position to machine precision (`tests/test_model.py::test_wbmpc_prediction_model_matches_mujoco`).
 
 ## Optimal control problem (ACADOS)
@@ -30,7 +30,7 @@ Input (7): four rotor thrusts and three joint commands.
   - base velocity (4) and body rates (1)
   - arm posture (0.02), joint rates (0.002)
   - rotor thrusts and joint commands near hover (0.02 each)
-- **Constraints:** rotor thrust 0–7.85 N, joint limits, |q_x|, |q_y| ≤ 0.6.
+- **Constraints:** rotor thrust 0–7.85 N, joint limits, |Q_x|, |Q_y| ≤ 0.6.
 - **Reference:** each solve receives a minimum-jerk end-effector trajectory, with base velocity feedforward, sampled across the horizon.
 
 ## Tuning lessons
@@ -77,7 +77,7 @@ python scripts/mpc_task.py --task sweep --T 13 --arm-wn 25 --w-base 200 --sweep-
 - **Estimated parameters:** airframe masses beyond the frame and motors are estimates. Weigh the lab F450 and update `f450_stock(...)`.
 
 ## MPC vs cascaded PID, arm-driven task (`scripts/compare_controllers.py`, 2026-10-15)
-The base parks in front of the post and the arm moves the gripper through points around the pad. The PID baseline is an autopilot-style cascade: position PID → geometric attitude PD at 500 Hz, with arm IK from the measured base pose at 50 Hz. The MPC runs at 50 Hz with integral action on the gripper error.
+The base parks in front of the post and the arm moves the end effector through points around the pad. The PID baseline is an autopilot-style cascade: position PID → geometric attitude PD at 500 Hz, with arm IK from the measured base pose at 50 Hz. The MPC runs at 50 Hz with integral action on the end-effector error.
 
 "Realistic" applies the same conditions to both controllers:
 - **Sensor noise:** position 2 mm, attitude 0.3°, gyro 0.02 rad/s, joint encoders 0.002 rad.
@@ -85,7 +85,7 @@ The base parks in front of the post and the arm moves the gripper through points
 - **Model mismatch:** plant 10% heavier, rotors give 95% of commanded thrust, 30 ms motor lag (model assumes 20 ms).
 - **Wind:** Ornstein–Uhlenbeck, mean 0.34 N, σ 0.5 N.
 
-| Gripper error, arm phase (RMS) | PID ideal | MPC ideal | PID realistic | MPC realistic |
+| End-effector error, arm phase (RMS) | PID ideal | MPC ideal | PID realistic | MPC realistic |
 |---|---|---|---|---|
 | Total | 5.6 mm | 1.1 mm | 39.7 mm | 7.5 mm |
 | In the arm plane | 5.6 | 1.1 | 20.2 | 4.9 |
@@ -98,22 +98,22 @@ Neither controller saturated the rotors. The MPC solved 100% of problems, at 2.6
 
 Caveats:
 - **PID gains not retuned:** the baseline uses the geometric controller's default gains (position integral 0.6).
-- **Integral action differs:** the MPC has an integrator on the gripper error, while the PID has one on base position. The PID's slow integrator explains most of its sideways error.
+- **Integral action differs:** the MPC has an integrator on the end-effector error, while the PID has one on base position. The PID's slow integrator explains most of its sideways error.
 - **First PID run was unfair:** run at the MPC's 50 Hz, the PID's attitude loop went unstable under the 10 ms delay. Real autopilots run that loop at 250 Hz–1 kHz.
 
 ## Correction and extended comparison (2026-10-15, later)
-**Correction:** the realistic default-PID result above (39.7 mm, no crash) was one lucky run. Over three seeds, and with the gust strength changed from 0.500 to 0.5025 N, the default PID + IK crashes every time. Freezing the arm makes it survive all three seeds (68–99 mm gripper error), which pins the cause on the decoupled loop: base wobble → IK from the measured base moves the arm → arm reaction moves the base.
+**Correction:** the realistic default-PID result above (39.7 mm, no crash) was one lucky run. Over three seeds, and with the gust strength changed from 0.500 to 0.5025 N, the default PID + IK crashes every time. Freezing the arm makes it survive all three seeds (68–99 mm end-effector error), which pins the cause on the decoupled loop: base wobble → IK from the measured base moves the arm → arm reaction moves the base.
 
 ### Controllers
 - **PID (default):** geometric cascade, position bandwidth 2.5 rad/s, integral 0.6; arm by IK from the measured base pose.
-- **PID (tuned):** chosen by `scripts/sweep_wind.py --tune` (18 settings × 2 seeds). Only 2 of 18 survived both seeds; the best is position bandwidth 3.0 rad/s, integral 0.8, no outer gripper integrator. The other surviving setting was worse (53–85 mm).
+- **PID (tuned):** chosen by `scripts/sweep_wind.py --tune` (18 settings × 2 seeds). Only 2 of 18 survived both seeds; the best is position bandwidth 3.0 rad/s, integral 0.8, no outer end-effector integrator. The other surviving setting was worse (53–85 mm).
 - **LQR (fixed):** LQI from `uam_quad/lqr.py`, linearized at hover with the nominal arm pose, with feedback on arm states. **It crashes even in ideal conditions** once the arm swings more than 1 rad from the linearization pose: one gain is valid at one pose.
 - **LQR (arm-blind):** the same gain with the arm-state columns zeroed. Ideal: 11 mm.
 - **LQR (gain-scheduled):** relinearizes every 0.15 rad of arm motion (33 redesigns in the ideal run), arm states not fed back. With arm-state feedback kept, the scheduled LQR flew but poorly (51 mm).
 - **MPC:** whole-body, as above.
 
 ### Baseline conditions (mean wind 0.335 N; realistic results over 2 seeds)
-| Controller | Ideal: gripper RMS, arm phase | Realistic: gripper RMS, arm phase | Realistic: crashes |
+| Controller | Ideal: end-effector RMS, arm phase | Realistic: end-effector RMS, arm phase | Realistic: crashes |
 |---|---|---|---|
 | PID (default) + IK | 5.6 mm | — | 2/2 (plus 3/3 in the recheck) |
 | PID (tuned) + IK | 5.6 mm | 27 mm | 0/2 |
@@ -122,7 +122,7 @@ Caveats:
 | Whole-body MPC | 1.1 mm | 7 mm | 0/2 |
 
 ### Wind sweep (`scripts/sweep_wind.py`, gust σ = 1.5 × mean, 2 seeds per cell)
-Mean gripper RMS over the runs that didn't crash; ✗ = crashed runs.
+Mean end-effector RMS over the runs that didn't crash; ✗ = crashed runs.
 
 | Mean wind [N] | 0.34 | 0.75 | 1.25 | 1.75 | 2.5 | 3.5 |
 |---|---|---|---|---|---|---|
@@ -136,9 +136,9 @@ The drone weighs 15.9 N, so 3.5 N mean with σ 5 N gusts is a severe storm for a
 Files: `runs/uam_quad/compare/{tune,wind_sweep,wind_sweep_summary}.json`, `wind_sweep.png`, `compare_4way_realistic.mp4`.
 
 ## Touch and push (`scripts/push_task.py`)
-**Setup:** a vertical board with a compliant contact (45 ms), and a fingertip sphere on the gripper.
+**Setup:** a vertical board with a compliant contact (45 ms), and a sphere at the end effector.
 - **Force sensing:** the contact force from MuJoCo, filtered, with 0.1 N noise in realistic mode.
-- **Admittance loop:** the fingertip reference moves along the board normal at 0.006 m/s per N of force error.
+- **Admittance loop:** the end-effector reference moves along the board normal at 0.006 m/s per N of force error.
 - **Force-aware MPC:** the MPC model takes an external end-effector force parameter (validated against `mj_applyFT` in the tests). Once in contact, the commanded force is fed forward, so the MPC plans the lean.
 
 **Setpoints:** 2 N from 9 s, 4 N from 15 s, release at 20 s.
@@ -166,9 +166,9 @@ It recovers d_z = −2.0 to −2.5 N for the +10% mass and 95% thrust mismatch (
 
 Realistic results, 4 seeds:
 
-| | Gripper RMS | Base deviation RMS | Max tilt |
+| | End-effector RMS | Base deviation RMS | Max tilt |
 |---|---|---|---|
-| MPC + gripper-error integrator | 9.1 mm | 41.9 mm | 6.9° |
+| MPC + end-effector-error integrator | 9.1 mm | 41.9 mm | 6.9° |
 | MPC + Kalman estimator | 8.9 mm | 21.9 mm | 8.0° |
 
 | Push, estimate in contact | Contact lost | 4 N mean | Max tilt |
@@ -180,7 +180,7 @@ Realistic results, 4 seeds:
 
 **Conclusion:** use the estimator in free flight, where it halves base drift, and leave it out while in contact.
 - **Likely cause (not tested):** the board adds friction and a torque through the arm that a force-only, hub-located estimate can't represent.
-- **Next:** a 6-D wrench estimate with a 3-axis fingertip force sensor.
+- **Next:** a 6-D wrench estimate with a 3-axis end-effector force sensor.
 
 ## Through PX4 SITL: rates mode (2026-10-15 to 2026-11-13)
 The same MPC flies through unmodified PX4 v1.16.2 SITL (`scripts/mpc_px4_node.py`, launched by
@@ -188,24 +188,25 @@ The same MPC flies through unmodified PX4 v1.16.2 SITL (`scripts/mpc_px4_node.py
 "Run with PX4 and ROS 2". The PX4 runs write to `runs/uam_quad/px4/` (not in git).
 
 **Model changes for PX4 (`MPCParams(input_mode="rates")`).**
-- The input is U = [T, ω_cmd, θ_cmd]: collective thrust, body-rate setpoint (sent to `/fmu/in/vehicle_rates_setpoint`) and arm targets.
+- The input is U = [T, ω_cmd, q_cmd]: collective thrust, body-rate setpoint (sent to `/fmu/in/vehicle_rates_setpoint`) and arm targets.
 - PX4's rate loop is a torque source inside the coupled equations:
-  M_rate = J diag(1/τ)(ω_tgt − ω) + ω × Jω − m c × g_B. The last term is the steady gravity moment, which
+  M_rate = J diag(1/τ)(ω_tgt − ω) + ω × Jω − m c × g_B, where ω_tgt = ω_cmd (with `--yaw-model`, its yaw
+  component is the delayed, scaled command). The last term is the steady gravity moment, which
   PX4's rate integrator cancels.
 - The node sets `arm_wn = 25`, `w_base = 200`, `w_rate_cmd = 0.5` and `w_thcmd_rel = 0.5`. The last one is a cost on
-  θ_cmd − θ, which damps a 12.5 Hz arm-command limit cycle.
+  q_cmd − q, which damps a 12.5 Hz arm-command limit cycle.
 - The other costs are unchanged, and the horizon is still 25 × 40 ms. T is bounded by 0 and 4 × 7.85 N, and |ω_cmd| by (3, 3, 1.5) rad/s.
 - Options:
   - `--cancel-contact-moment` (`rate_int_cancels_contact`): PX4's rate integrator also cancels the steady moment of the contact force, r_ee × f_ext.
-  - `--yaw-model` (`yaw_rate_model`): the identified yaw loop with its delay, as a first-order Padé state z (X grows to 20 entries). ż = (2/θ)(ω_cmd,z − z), and the delayed command is ≈ 2z − ω_cmd,z.
+  - `--yaw-model` (`yaw_rate_model`): the identified yaw loop with its delay, as a first-order Padé state z (X grows to 20 entries). ż = (2/t_d)(ω_cmd,z − z), and the delayed command is ≈ 2z − ω_cmd,z.
   - `--rotor-limits` (`rotor_limits`): soft bounds 0 ≤ f_i ≤ f_max on the rotor thrusts implied by T and M_rate.
   - `--truth-state`: feeds the MPC MuJoCo's true state instead of PX4's estimate. Diagnostic only.
 
 **Rate-loop identification** (`--task excite`, seeds 0 and 1 to fit and seed 2 held out; free-run fit by `scripts/fit_rate_loop.py`,
-written to `runs/uam_quad/px4/rate_id_fit.json`). The full model is τ ω̇ = K ω_cmd(t − θ) − ω. The "MPC form" is a
+written to `runs/uam_quad/px4/rate_id_fit.json`). The full model is τ ω̇ = K ω_cmd(t − t_d) − ω, with delay t_d. The "MPC form" is a
 first-order lag with K = 1 and no delay. VAF is on the held-out seed.
 
-| Axis | Full model (τ, K, θ) | VAF | MPC form τ | VAF | Old placeholder τ = 0.05 s, VAF |
+| Axis | Full model (τ, K, t_d) | VAF | MPC form τ | VAF | Old placeholder τ = 0.05 s, VAF |
 |---|---|---|---|---|---|
 | Roll | 0.020 s, 1.02, 0.012 s | 99.3% | **0.034 s** | 95.6% | 91.5% |
 | Pitch | 0.050 s, 0.84, 0.004 s | 92.5% | **0.066 s** | 89.7% | 86.3% |
