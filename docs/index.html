@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aerial manipulation for leaf sample return: Fall 2026 report</title>
+<meta name="description" content="RAS 593 applied project, Arizona State University, Fall 2026: a DJI F450 quadrotor with a 3-DoF arm, whole-body MPC through PX4, and hardware bring-up.">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1b1f24; --muted: #5b6570; --line: #dde2e7;
+    --accent: #0b5cad; --card: #f5f7f9; --sim: #0b5cad; --hw: #9a5b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171a; --fg: #e6e9ec; --muted: #9aa4ae; --line: #2c333a;
+      --accent: #6db3f2; --card: #1c2126; --sim: #6db3f2; --hw: #e0a94a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main, header.top, footer { max-width: 900px; margin: 0 auto; padding: 0 20px; }
+  header.top { padding-top: 48px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 10px; text-wrap: balance; }
+  h2 { font-size: 1.4rem; margin: 56px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.08rem; margin: 32px 0 8px; }
+  p, ul, ol { margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  a { color: var(--accent); }
+  .byline { color: var(--muted); margin: 0 0 6px; }
+  .links { margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  nav { margin: 28px 0 0; padding: 12px 16px; background: var(--card); border-radius: 8px; font-size: 0.93rem; }
+  nav a { margin-right: 14px; white-space: nowrap; }
+  .tag {
+    display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em;
+    text-transform: uppercase; padding: 1px 7px; border-radius: 4px; border: 1px solid currentColor;
+    vertical-align: 2px; margin-left: 6px;
+  }
+  .tag.sim { color: var(--sim); } .tag.hw { color: var(--hw); }
+  .note { background: var(--card); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 0 6px 6px 0; }
+  figure { margin: 22px 0; }
+  figure img, figure video {
+    display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff;
+  }
+  figure video { background: #000; }
+  figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid2 figure { margin: 0; }
+  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  .scroll { overflow-x: auto; margin: 16px 0 20px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; border-bottom: 2px solid var(--line); white-space: nowrap; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tr.best td { font-weight: 600; }
+  code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--card); padding: 1px 5px; border-radius: 4px; }
+  footer { color: var(--muted); font-size: 0.88rem; margin-top: 64px; padding-top: 16px; padding-bottom: 48px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>Aerial manipulation for leaf sample return</h1>
+  <p class="byline">Fall 2026 report · RAS 593 Applied Project · Arizona State University</p>
+  <p class="byline">Ibraheem · supervised by Prof. Jnaneshwar Das (DREAMS Lab) · 14 December 2026</p>
+  <p class="links">
+    <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling">Code repository</a>
+    <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/README.md">Model, equations and run commands</a>
+    <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/src/uam_quad/docs/wbmpc.md">All experiment results</a>
+  </p>
+  <nav>
+    <a href="#summary">Summary</a>
+    <a href="#system">System</a>
+    <a href="#videos">Videos</a>
+    <a href="#controller">Controller</a>
+    <a href="#results">Results</a>
+    <a href="#hardware">Hardware</a>
+    <a href="#limits">Limits</a>
+    <a href="#spring">Spring 2027</a>
+    <a href="#documents">Documents</a>
+  </nav>
+</header>
+
+<main>
+
+<h2 id="summary">Summary</h2>
+<ul>
+  <li><strong>Simulation is done.</strong> A DJI F450 quadrotor carrying a 3-DoF arm (ROBOTIS OpenMANIPULATOR-X, three pitch joints, 1.62 kg in total) is modelled in MuJoCo and controlled by a whole-body nonlinear MPC. The MPC flies through unmodified PX4 v1.16.2 SITL as a ROS 2 node that sends collective thrust and body-rate setpoints over uXRCE-DDS.</li>
+  <li><strong>Contact works in simulation.</strong> The end effector touches a vertical board and holds a commanded force. Through PX4 under realistic conditions, a 4 N push averages 3.4 N over four seeds (3.1 to 4.1 N), with the motors saturated for a quarter of the push. The motors are the limit, not the state estimate.</li>
+  <li><strong>Hardware is in bench bring-up and has not flown.</strong> The Cube Black runs a trimmed PX4 v1.16.2. Telemetry, RC and the DDS link work, and the vehicle has been armed from the transmitter with the motors spinning and the propellers off.</li>
+  <li><strong>Spring 2027:</strong> first hover, offboard flight with the same MPC node, then the arm and contact on the real vehicle.</li>
+</ul>
+<p class="note">Every figure, video and number on this page is from <strong>simulation</strong>, except the section marked hardware.</p>
+
+<h2 id="system">System</h2>
+<figure>
+  <img src="media/model_views.jpg" alt="Three rendered views of the simulated F450 quadrotor with the three-joint arm mounted on top" width="1920" height="480">
+  <figcaption>The MuJoCo model: stock DJI F450 with the three pitch joints of the OpenMANIPULATOR-X on top. The arm works in a vertical plane and the vehicle yaws to point it.</figcaption>
+</figure>
+<div class="scroll">
+<table>
+  <tr><th>Part</th><th>Source</th><th>Values</th></tr>
+  <tr><td>Airframe</td><td>DJI F450 and E310 specifications; ESC, battery and avionics masses estimated</td><td>1.104 kg, 7.85 N maximum per rotor at 12 V</td></tr>
+  <tr><td>Arm</td><td>ROBOTIS OpenMANIPULATOR-X URDF, joints 2 to 4</td><td>0.415 kg moving, links 0.130 / 0.124 / 0.126 m</td></tr>
+  <tr><td>Total</td><td></td><td>1.617 kg, thrust-to-weight 1.98; hover with the arm forward needs 5.1 N on the front rotors and 2.8 N on the rear</td></tr>
+</table>
+</div>
+
+<h3>Timeline</h3>
+<div class="scroll">
+<table>
+  <tr><th>When</th><th>What</th></tr>
+  <tr><td>Sep 2026</td><td>Gazebo bench: a pinned PX4 x500 under a hinged strip with an actuator-disc inflow model. 8 of 8 validation checks passed. The airflow magnitudes were synthetic and never calibrated.</td></tr>
+  <tr><td>24 Sep</td><td>Re-scoped with Prof. Das to a quadrotor carrying a 3-DoF arm on top, dynamics and attitude control first.</td></tr>
+  <tr><td>Oct 2026</td><td>MuJoCo model, coupled equations of motion, PID / LQR / MPC comparison, force control, PX4 SITL and ROS 2 integration, rate-loop identification.</td></tr>
+  <tr><td>Nov 2026</td><td>Cause of the 4 N undershoot found; yaw-loop model; simulated motion capture; the lab's vehicle arrives (16 Nov); trimmed firmware.</td></tr>
+  <tr><td>Dec 2026</td><td>Power, telemetry, RC and the DDS link on the bench; armed with propellers off (12 Dec).</td></tr>
+</table>
+</div>
+
+<h2 id="videos">Videos <span class="tag sim">simulation</span></h2>
+<p>All three are from the standalone MuJoCo simulation, where the MPC commands rotor thrusts directly. The PX4 runs below were not recorded as video.</p>
+<figure>
+  <video controls muted playsinline preload="metadata" poster="media/push_frame.jpg" src="media/push_realistic.mp4"></video>
+  <figcaption>Touch and push under realistic conditions: 2 N, then 4 N, then release. The bar shows the contact force against its setpoint.</figcaption>
+</figure>
+<div class="grid2">
+  <figure>
+    <video controls muted playsinline preload="metadata" src="media/mpc_task.mp4"></video>
+    <figcaption>Reach task: the end effector moves to two targets and returns. 0.5 mm RMS tracking in ideal conditions.</figcaption>
+  </figure>
+  <figure>
+    <video controls muted playsinline preload="metadata" src="media/compare_4way_realistic.mp4"></video>
+    <figcaption>Four controllers on the same arm-driven task under realistic conditions.</figcaption>
+  </figure>
+</div>
+
+<h2 id="controller">Model and controller</h2>
+<ul>
+  <li><strong>Equations of motion.</strong> A coupled Newton–Euler model of the base and the arm, including the shift of the centre of mass with joint angle and the arm's reaction on the base. Written symbolically in CasADi, it matches MuJoCo's accelerations to 10<sup>−9</sup> m/s².</li>
+  <li><strong>Whole-body MPC.</strong> 19 states (base pose, velocity and body rates; three joint angles and rates) and 7 inputs. Horizon 25 × 40 ms, SQP-RTI with a Gauss–Newton Hessian and HPIPM in acados, at 50 Hz. Median solve time 3.0 ms on the desktop with 100% solver success.</li>
+  <li><strong>Interface to PX4.</strong> The MPC input is collective thrust, a body-rate setpoint (ω<sub>x</sub>, ω<sub>y</sub>, ω<sub>z</sub>) and the arm joint targets. PX4 keeps its rate loop and mixer, so no firmware change is needed, and the rate loop is modelled inside the MPC as a first-order lag per axis.</li>
+  <li><strong>Force control.</strong> An admittance loop moves the end-effector reference along the surface normal at 0.006 m/s per newton of force error. The commanded force is also fed forward into the MPC model, so the MPC plans the lean the push needs. Contact detection uses hysteresis (enter above 0.3 N, leave below 0.1 N for 0.1 s).</li>
+  <li><strong>Baselines.</strong> A cascaded geometric PID with arm inverse kinematics, and LQR with integral action, fixed and gain-scheduled on the arm pose.</li>
+</ul>
+<p>The derivations are in the repository: <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/src/uam_quad/docs/eom.md">equations of motion</a>, <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/README.md">controllers</a> and <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/src/uam_quad/docs/wbmpc.md">MPC design</a>.</p>
+
+<h2 id="results">Results <span class="tag sim">simulation</span></h2>
+<p>"Realistic" means sensor noise, a 10 ms state delay, a plant 10% heavier than the model, rotors giving 95% of commanded thrust, slower motors than modelled, and gusty wind.</p>
+
+<h3>1. End-effector tracking: MPC against PID and LQR</h3>
+<p>Standalone MuJoCo. The base parks in front of a post and the arm moves the end effector through points around a pad.</p>
+<div class="scroll">
+<table>
+  <tr><th>Controller</th><th class="num">Ideal, RMS</th><th class="num">Realistic, RMS (2 seeds)</th><th class="num">Crashes</th></tr>
+  <tr><td>Cascaded PID, default gains</td><td class="num">5.6 mm</td><td class="num">–</td><td class="num">2 of 2</td></tr>
+  <tr><td>Cascaded PID, tuned</td><td class="num">5.6 mm</td><td class="num">27 mm</td><td class="num">0 of 2</td></tr>
+  <tr><td>LQR, fixed gain</td><td class="num">crash</td><td class="num">crash</td><td class="num">–</td></tr>
+  <tr><td>LQR, gain-scheduled</td><td class="num">5.5 mm</td><td class="num">30 mm</td><td class="num">0 of 2</td></tr>
+  <tr class="best"><td>Whole-body MPC</td><td class="num">1.1 mm</td><td class="num">7 mm</td><td class="num">0 of 2</td></tr>
+</table>
+</div>
+<figure>
+  <img src="media/compare.png" alt="Time histories of end-effector error, base deviation and tilt for PID and MPC in ideal and realistic conditions" width="1470" height="1050" loading="lazy">
+  <figcaption>MPC against the default-gain PID, single run. The PID survived this run; over three further seeds it crashed every time, so the table reports it as crashing.</figcaption>
+</figure>
+<figure>
+  <img src="media/wind_sweep.png" alt="End-effector RMS error and crash fraction against mean wind force for four controllers" width="1430" height="505" loading="lazy">
+  <figcaption>Wind sweep, two seeds per point. Only the MPC survives a mean wind force above 0.75 N. The vehicle weighs 15.9 N.</figcaption>
+</figure>
+<p>Removing the arm-coupling terms from the MPC model makes the vehicle flip on a 0.2 Hz arm sweep that the full model tracks to 0.5 mm RMS.</p>
+
+<h3>2. Touch and push, standalone</h3>
+<div class="scroll">
+<table>
+  <tr><th>Run</th><th class="num">2 N phase</th><th class="num">4 N phase</th><th class="num">Contact lost</th></tr>
+  <tr><td>Force-aware MPC, ideal</td><td class="num">1.97 N</td><td class="num">3.84 N</td><td class="num">0%</td></tr>
+  <tr><td>Plain MPC, ideal</td><td class="num">0.38 N</td><td class="num">0.43 N</td><td class="num">70%</td></tr>
+  <tr class="best"><td>Force-aware MPC, realistic (4 seeds)</td><td class="num">2.16 N</td><td class="num">3.75 N</td><td class="num">6.6%</td></tr>
+  <tr><td>Plain MPC, realistic</td><td class="num">0.50 N</td><td class="num">0.70 N</td><td class="num">60%</td></tr>
+</table>
+</div>
+<figure>
+  <img src="media/push.png" alt="Contact force, base position and tilt for force-aware and plain MPC, ideal and realistic" width="1470" height="945" loading="lazy">
+  <figcaption>Force-aware MPC (admittance loop plus force feedforward) against the plain MPC. Before contact hysteresis was added, the realistic run lost contact 45% of the time.</figcaption>
+</figure>
+
+<h3>3. Through PX4 SITL</h3>
+<p>The same MPC as a ROS 2 node, sending thrust and body rates to unmodified PX4 v1.16.2, with MuJoCo as the physics behind PX4 through a lockstep bridge.</p>
+
+<p><strong>Rate-loop identification.</strong> Excitation flights, two seeds to fit and one held out.</p>
+<div class="scroll">
+<table>
+  <tr><th>Axis</th><th>Full model: time constant, gain, delay</th><th class="num">Variance accounted for</th><th>First-order form used in the MPC</th></tr>
+  <tr><td>Roll</td><td>0.020 s, 1.02, 0.012 s</td><td class="num">99.3%</td><td>0.034 s (95.6%)</td></tr>
+  <tr><td>Pitch</td><td>0.050 s, 0.84, 0.004 s</td><td class="num">92.5%</td><td>0.066 s (89.7%)</td></tr>
+  <tr><td>Yaw</td><td>0.393 s, 1.352, 0.104 s</td><td class="num">99.2%</td><td>not adequate (74.7%); the full model is used as an option</td></tr>
+</table>
+</div>
+<figure>
+  <img src="media/px4_rate_id.png" alt="Commanded and measured body rates with fitted models for roll, pitch and yaw on the held-out seed" width="990" height="715" loading="lazy">
+  <figcaption>Held-out seed: commanded body rate, measured rate, the full fit and the first-order form.</figcaption>
+</figure>
+
+<p><strong>Reach.</strong></p>
+<figure>
+  <img src="media/px4_reach.png" alt="End-effector and hub tracking, end-effector error and MPC commands for a reach through PX4" width="1430" height="715" loading="lazy">
+  <figcaption>Reach through PX4 with GPS and barometer: 22.5 mm RMS end-effector error against truth in this run, 22 to 30 mm across runs. With simulated motion capture as PX4 external vision the error is 10.6 mm (single run, not plotted). The pitch-rate command chatters while the arm is extended; this is open.</figcaption>
+</figure>
+
+<p><strong>Touch and push.</strong> 2 N, then 4 N. Realistic values are the mean of four seeds.</p>
+<div class="scroll">
+<table>
+  <tr><th>Variant</th><th class="num">4 N, ideal</th><th class="num">RMS error</th><th class="num">4 N, realistic</th><th class="num">RMS error</th><th class="num">Motors saturated</th><th class="num">Contact lost</th></tr>
+  <tr><td>Baseline</td><td class="num">3.61 N</td><td class="num">0.42 N</td><td class="num">3.40 N</td><td class="num">0.89 N</td><td class="num">24.8%</td><td class="num">0.1%</td></tr>
+  <tr><td>True state instead of PX4's estimate</td><td class="num">3.72 N</td><td class="num">0.86 N</td><td class="num">3.50 N</td><td class="num">0.94 N</td><td class="num">not logged</td><td class="num">1.1%</td></tr>
+  <tr class="best"><td>Contact moment and yaw delay modelled</td><td class="num">4.06 N</td><td class="num">0.13 N</td><td class="num">3.48 N</td><td class="num">1.08 N</td><td class="num">23.3%</td><td class="num">0%</td></tr>
+  <tr><td>Plus per-rotor thrust bounds</td><td class="num">2.95 N</td><td class="num">4.53 N</td><td class="num">2.42 N</td><td class="num">4.87 N</td><td class="num">24.5%</td><td class="num">47% (one flip)</td></tr>
+</table>
+</div>
+<div class="grid2">
+  <figure>
+    <img src="media/px4_push_ideal.png" alt="Push through PX4 in ideal conditions with the contact moment and yaw delay modelled" width="1430" height="990" loading="lazy">
+    <figcaption>Ideal conditions, contact moment and yaw delay modelled: 4.06 N mean in the 4 N phase.</figcaption>
+  </figure>
+  <figure>
+    <img src="media/px4_push_realistic.png" alt="Push through PX4 in realistic conditions, baseline, seed 1" width="1430" height="990" loading="lazy">
+    <figcaption>Realistic conditions, baseline, seed 1: 3.13 N mean in the 4 N phase, motors saturated 38% of the push.</figcaption>
+  </figure>
+</div>
+<ul>
+  <li><strong>The estimator is not the cause of the undershoot.</strong> With the true state the push reaches 3.50 N, against 3.40 N with PX4's estimate.</li>
+  <li><strong>In ideal conditions the undershoot was model mismatch.</strong> PX4's rate integrator cancels the steady moment of the contact force, which the MPC also counted, and the yaw loop has a 0.10 s delay the model lacked. With both fixed the push reaches 4.06 N.</li>
+  <li><strong>In realistic conditions the motors are the limit.</strong> They are saturated for about a quarter of the push in every variant. Peak demand is 9.4 to 10.8 N per rotor against the 7.85 N limit, so the E310 set is undersized for a 4 N push with this arm.</li>
+  <li><strong>Seed-to-seed spread is large.</strong> The baseline's four seeds give 3.12 to 4.05 N in the 4 N phase and 1.50 to 2.51 N in the 2 N phase, so the means above carry about ±0.5 N.</li>
+</ul>
+
+<h3>4. Not solved in simulation</h3>
+<ul>
+  <li>Pitch-rate command chatter during contact and with the arm extended.</li>
+  <li>Per-rotor thrust bounds in the MPC destabilise contact and are off; only collective thrust is bounded.</li>
+  <li>A contact model inside the MPC brings the realistic 4 N mean to 4.07 N but overshoots to 4.5–5.5 N in two of four seeds. It is on a branch, not merged.</li>
+  <li>The Kalman disturbance estimator halves base drift in free flight (42 to 22 mm) but makes every in-contact run worse, so it is off in contact.</li>
+</ul>
+
+<h2 id="hardware">Hardware bring-up <span class="tag hw">hardware, not flown</span></h2>
+<p>The vehicle is the lab's F450: DJI 2312 motors, DJI 420 ESCs, a Hex Cube Black and 4S packs.</p>
+<ul>
+  <li><strong>Firmware.</strong> Stock PX4 v1.16.2 and v1.17 exhaust the Cube Black's 256 KB of RAM: USB input stops and commands go unacknowledged. A trimmed v1.16.2 build with 40 unused modules removed runs: flash 2.01 to 1.48 MB, static RAM 29.3 to 24.7 KB. The SD card is out and logging is off to free heap (18.9 KB free with the DDS client running), so there are no flight logs yet.</li>
+  <li><strong>Links.</strong> A SiK radio pair on TELEM1 carries MAVLink, so QGroundControl connects wirelessly. uXRCE-DDS runs on TELEM2 at 921,600 baud over an FTDI cable: agent session up, 51 topics, the same interface the simulation node uses.</li>
+  <li><strong>RC.</strong> A DSM satellite receiver is bound and calibrated, with kill and arm switches.</li>
+  <li><strong>Power.</strong> A Power Brick Mini is fitted with a hand-made cable. The battery calibration parameters are inherited and not yet checked against a multimeter.</li>
+  <li><strong>Motors.</strong> Armed from the transmitter with all four motors spinning, propellers off (12 Dec 2026).</li>
+  <li><strong>Not fitted:</strong> the arm, a companion computer, a GPS, a force sensor.</li>
+</ul>
+<p>Current state, wiring diagrams and the setup procedure: <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/hardware/README.md">hardware/README.md</a>.</p>
+
+<h2 id="limits">Limits of this work</h2>
+<ul>
+  <li>No flight on hardware. All tracking and force results are simulation.</li>
+  <li>Model masses are estimates, and the simulation assumes the 12 V thrust figure. The real packs are 4S and their thrust has not been measured.</li>
+  <li>The contact target is a rigid board with a compliant contact, not a leaf or a branch. Rotor airflow on the target is not modelled.</li>
+  <li>Force is read from the simulator. There is no force sensor design yet.</li>
+  <li>Comparisons use two to four seeds, and the push results vary by about ±0.5 N between seeds.</li>
+</ul>
+
+<h2 id="spring">Spring 2027 plan</h2>
+<p>Goal: the simulated touch task repeated on the real vehicle with the same MPC node.</p>
+<ol>
+  <li><strong>First hover.</strong> Finish the pre-flight list (battery and sensor calibration, motor order and direction, failsafes, kill switch), then a tethered hover in Stabilized mode.</li>
+  <li><strong>Thrust and mass.</strong> Weigh the vehicle and measure 4S thrust on a stand. Rerun the realistic push with the measured values and decide whether the motors must change.</li>
+  <li><strong>Position source and offboard.</strong> Motion capture indoors as PX4 external vision, or a serial GPS outdoors. A companion computer on TELEM2, then offboard hover with the MPC and no arm.</li>
+  <li><strong>Arm.</strong> Mount the arm with a Dynamixel driver, re-identify the rate loop on the real vehicle, then MPC hover and reach.</li>
+  <li><strong>Contact.</strong> End-effector force sensing, touch and a 2 N hold on a board, then a compliant target.</li>
+  <li><strong>Leaf sampling.</strong> A gripper and perception of the leaf, as far as the term allows.</li>
+</ol>
+<p><strong>Needed from the lab:</strong> motion-capture access; a serial GPS; a decision on higher-thrust motors if the 4S measurement falls short. A Cube Orange would remove the RAM limit.</p>
+
+<h2 id="documents">Documents maintained</h2>
+<div class="scroll">
+<table>
+  <tr><th>Document</th><th>What it holds</th></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/README.md">README.md</a></td><td>Simulation: install, run commands, notation, model, controllers and equations, results.</td></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/src/uam_quad/docs/wbmpc.md">wbmpc.md</a></td><td>MPC design, tuning lessons and every experiment result, including the PX4 SITL runs.</td></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/src/uam_quad/docs/eom.md">eom.md</a>, <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/src/uam_quad/docs/control_fundamentals.md">control_fundamentals.md</a></td><td>Derivation of the coupled equations of motion; control background.</td></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/hardware/README.md">hardware/README.md</a></td><td>Current hardware state: parts, ports, radios, RC, firmware, RAM, parameters, known problems.</td></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/hardware/docs/f450_cube_black_setup.md">Setup guide</a> and <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/tree/main/hardware/docs">wiring diagrams</a></td><td>Procedure from wiring to first hover; two draw.io wiring diagrams.</td></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/docs/diagrams/f450_control_loops.drawio">Control-loop diagrams</a></td><td>Block diagrams of the force loop, the MPC with PX4, and the software.</td></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/docs/project/decisions.md">Decision log</a>, <a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/blob/main/docs/project/history.md">history</a></td><td>Each significant decision with its reason; the project timeline.</td></tr>
+  <tr><td><a href="https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling/tree/main/legacy">legacy/</a></td><td>Code and notes of the September Gazebo bench.</td></tr>
+</table>
+</div>
+
+<h2 id="attribution">Attribution</h2>
+<ul>
+  <li>Third-party software used unmodified: PX4 v1.16.2 (the Cube Black build is a configuration trim, not new firmware), MuJoCo, CasADi, acados with HPIPM, ROS 2, Micro XRCE-DDS.</li>
+  <li>Model data from others: F450 meshes from the CTU MRS group, arm masses and inertias from the ROBOTIS URDF, rotor thrust from the DJI specification.</li>
+  <li>The project direction follows UMI-on-Air (Gupta et al., arXiv 2510.02614); none of its code is used. Background: D. Cohen, MS thesis, Arizona State University, 2022.</li>
+  <li>The hardware setup procedure is adapted from the Hawks-Work F450 guide.</li>
+  <li>The code and documentation were developed with an AI coding assistant (Claude Code) under my direction.</li>
+</ul>
+
+</main>
+
+<footer>
+  RAS 593 Applied Project, Arizona State University, Fall 2026.
+</footer>
+
+</body>
+</html>

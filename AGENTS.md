@@ -29,6 +29,7 @@ armed with props off; **not flown**).
 | Things that exist only outside git (run outputs, firmware builds, SD backup, Linear, website) | [docs/project/sources.md](docs/project/sources.md) |
 | The superseded Sep 2026 Gazebo downwash bench (code + docs) | [legacy/README.md](legacy/README.md) |
 | Practice exercises and demo script | [practice/README.md](practice/README.md) |
+| Fall 2026 report as a public project page (GitHub Pages, served from `docs/`) | [docs/index.html](docs/index.html) |
 
 ## Machines and sync
 
@@ -56,8 +57,9 @@ Then README → "How to run" or "Run with PX4 and ROS 2". Hardware tools: see [h
 
 ## Open work (priority order; details in the owner files)
 
-1. **Technical report for Prof. Das** on the fall's results plus a Spring 2027 plan (Linear IBR-79, requested
-   2026-12-12). Also open: manuscript (IBR-68), drone bill of materials (IBR-69).
+1. Technical report for Prof. Das (Linear IBR-79): written 2026-12-14 as the project page
+   [docs/index.html](docs/index.html); hardware photos still to add. Also open: manuscript (IBR-68), drone bill
+   of materials (IBR-69).
 2. **First hover**: the checklist under "Not done" in [hardware/README.md](hardware/README.md) and the
    setup guide's Part 7. Tethered, Stabilized mode.
 3. **Offboard control over the air** (DDS link to the drone without a cable): second radio pair on TELEM2 or
